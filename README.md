@@ -349,7 +349,7 @@ Switch  Network_SoL_Laptop   	"Sleep PC (laptop)"   <sleep>		(WoL, Status, Netwo
 
 ### Regular operations
 
-A few commands are available through the provided `Makefile` : 
+A few commands are available through the provided `Makefile` (after `export GOPATH=~/go/`, for example) : 
 
 - Launch a `golang` docker container (to be executed from host) :
 
@@ -379,6 +379,12 @@ make clean
 
 ```bash
 make run
+```
+
+### Build with an old go version
+
+```
+docker run --rm --name "golang" -it -v $(pwd):/src/ -w /src/ registry.tensin.org/tensin-base-debian-golang-1.20 /bin/bash
 ```
 
 ### Release procedure

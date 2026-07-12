@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SR-G/sul"
 	"github.com/integrii/flaggy"
 	"github.com/labstack/gommon/color"
 
@@ -23,6 +24,14 @@ var subCommandGenerateConfiguration *flaggy.Subcommand
 var exit chan bool
 var colorer *color.Color
 var logger = loggo.GetLogger("")
+
+// overwritten at release time from makefile
+var BuildVersion = "1.1.2"
+var BuildVersionLabel = "DEV"
+var BuildCommit = ""
+var BuildCompilationTimestamp = ""
+
+var Version = sul.Version{ApplicationName: "sleep-on-lan", Version: BuildVersion, VersionLabel: BuildVersionLabel, Commit: BuildCommit, CompilationTimestamp: BuildCompilationTimestamp}
 
 func ExitDaemon(s string) {
 	if s == "" {
