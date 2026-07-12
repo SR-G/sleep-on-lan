@@ -12,8 +12,7 @@ import (
 
 	"github.com/labstack/echo"
 	"github.com/labstack/echo/middleware"
-
-	"github.com/go-ping/ping" // for ping
+	probing "github.com/prometheus-community/pro-bing"
 	// "github.com/mdlayher/arp" // for mac > ip conversion
 )
 
@@ -116,7 +115,7 @@ func pingIp(ip string) *RestStateResult {
 		Host:  ip,
 		State: HOST_STATE_ONLINE,
 	}
-	pinger, err := ping.NewPinger(ip)
+	pinger, err := probing.NewPinger(ip)
 	if err != nil {
 		logger.Infof("Can't retrieve PING results (rights problems when executing sol, maybe ?)", err)
 		result.State = HOST_STATE_UNKNOWN
