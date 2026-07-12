@@ -3,7 +3,7 @@ package main
 import "os/user"
 
 func (conf *Configuration) RegisterDefaultCommand() {
-	defaultCommand := CommandConfiguration{Operation: "sleep", CommandType: COMMAND_TYPE_EXTERNAL, IsDefault: true, Command: "systemctl suspend"}
+	defaultCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_SLEEP, CommandType: COMMAND_TYPE_EXTERNAL, IsDefault: true, Command: "systemctl suspend"}
 	conf.Commands = []CommandConfiguration{defaultCommand}
 }
 

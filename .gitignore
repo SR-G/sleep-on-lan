@@ -1,10 +1,11 @@
 .cache
-*.pid
-bin
-work
-target
-build
+bin/
+build/
+distribution/
+target/
+work/
 *.exe
-pkg
+*.pid
+pkg/
 src/sol
 src/sol.json

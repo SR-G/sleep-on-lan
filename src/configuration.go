@@ -10,11 +10,6 @@ import (
 	"github.com/juju/loggo"
 )
 
-const (
-	COMMAND_TYPE_EXTERNAL     = "external"
-	COMMAND_TYPE_INTERNAL_DLL = "internal-dll"
-)
-
 type Configuration struct {
 	Listeners                  []string // what is read from the sol.json configuration file
 	LogLevel                   string

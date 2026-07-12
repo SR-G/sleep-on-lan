@@ -3,15 +3,8 @@ package main
 import (
 	"fmt"
 	"syscall"
-	// "unsafe"
 
 	winio "github.com/Microsoft/go-winio"
-)
-
-const (
-	DEFAULT_COMMAND_SLEEP     = "sleep"
-	DEFAULT_COMMAND_HIBERNATE = "hibernate"
-	DEFAULT_COMMAND_SHUTDOWN  = "shutdown"
 )
 
 func (conf *Configuration) RegisterDefaultCommand() {
@@ -27,19 +20,21 @@ func RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename {
 }
 
 func ExecuteCommand(Command CommandConfiguration) {
-	if Command.CommandType == COMMAND_TYPE_INTERNAL_DLL {
+	switch Command.CommandType {
+	case COMMAND_TYPE_INTERNAL_DLL:
 		logger.Infof("Executing operation [" + Command.Operation + "], type[" + Command.CommandType + "]")
-		if Command.Operation == DEFAULT_COMMAND_SLEEP {
+		switch Command.Operation {
+		case DEFAULT_COMMAND_SLEEP:
 			sleepDLLImplementation(0)
-		} else if Command.Operation == DEFAULT_COMMAND_HIBERNATE {
+		case DEFAULT_COMMAND_HIBERNATE:
 			sleepDLLImplementation(1)
-		} else if Command.Operation == DEFAULT_COMMAND_SHUTDOWN {
+		case DEFAULT_COMMAND_SHUTDOWN:
 			shutdownDLLImplementation()
 		}
-	} else if Command.CommandType == COMMAND_TYPE_EXTERNAL {
+	case COMMAND_TYPE_EXTERNAL:
 		logger.Infof("Executing operation [" + Command.Operation + "], type [" + Command.CommandType + "], command [" + Command.Command + "]")
 		sleepCommandLineImplementation(Command.Command)
-	} else {
+	default:
 		logger.Infof("Unknown command type [" + Command.CommandType + "]")
 	}
 }
