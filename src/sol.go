@@ -212,10 +212,8 @@ func startDaemon() {
 		}
 
 		// Blocks forever ... excepted if there are some start errors (depending on configuration)
-		select {
-		case <-exit:
-			return
-		}
+		<-exit
+		return
 	}
 }
 
