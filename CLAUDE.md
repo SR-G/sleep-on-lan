@@ -43,5 +43,5 @@ The release procedure is in the README. What it does not say:
 - `make install` cross-compiles with `go install`, which refuses to run when `GOBIN` is set. Unset it first.
 - `make install` starts with `make clean`, which deletes `bin/`.
 - `make conf` is broken: it copies a misspelled filename (`developement`).
-- The version is written twice: `VERSION` in the Makefile and `BuildVersion` in `src/sol.go`.
+- The version is written once, in the Makefile (`VERSION`, `VERSION_LABEL`), and injected with `-X` into `github.com/SR-G/sul`. A plain `go build` reports `dev`. A wrong `-X` path is silently ignored: check `sol --version` after changing it.
 - The minimum OS version follows the Go toolchain: Go 1.26 needs macOS 12 or later, Go 1.27 needs macOS 13 or later.

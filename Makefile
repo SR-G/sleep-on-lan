@@ -8,9 +8,9 @@ VERSION=1.1.2
 VERSION_LABEL=SNAPSHOT
 PACKAGE=sleep-on-lan
 DISTRIBUTION_PACKAGE=SleepOnLAN-${VERSION}-${VERSION_LABEL}
-BUILD_TIME=$(shell date "+%FT%T%z")
+SUL_PACKAGE=github.com/SR-G/sul
 
-LDFLAGS=-ldflags "-s -w -X 'main.BuildCommit=`git rev-parse HEAD`' -X 'main.BuildVersion=${VERSION}' -X 'main.BuildVersionLabel=${VERSION_LABEL}' -X 'main.BuildCompilationTimestamp=${BUILD_TIME}'"
+LDFLAGS=-ldflags "-s -w -X '${SUL_PACKAGE}.BuildVersion=${VERSION}' -X '${SUL_PACKAGE}.BuildVersionLabel=${VERSION_LABEL}'"
 
 ifeq ($(shell hostname),jupiter)
 	DOCKER_IMAGE="tensin-app-golang"

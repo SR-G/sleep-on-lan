@@ -25,13 +25,8 @@ var exit chan bool
 var colorer *color.Color
 var logger = loggo.GetLogger("")
 
-// overwritten at release time from makefile
-var BuildVersion = "1.1.2"
-var BuildVersionLabel = "DEV"
-var BuildCommit = ""
-var BuildCompilationTimestamp = ""
-
-var Version = sul.Version{ApplicationName: "sleep-on-lan", Version: BuildVersion, VersionLabel: BuildVersionLabel, Commit: BuildCommit, CompilationTimestamp: BuildCompilationTimestamp}
+// Version number and label are injected in the sul package from the Makefile ("dev" otherwise), commit and timestamp come from the VCS information embedded by the go toolchain
+var Version = sul.NewVersion("sleep-on-lan")
 
 func ExitDaemon(s string) {
 	if s == "" {

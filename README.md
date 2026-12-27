@@ -458,7 +458,7 @@ docker run --rm --name "golang" -it -v $(pwd):/src/ -w /src/ registry.tensin.org
 
 ### Release procedure
 
-- Update release version in makefile
+- Update release version in makefile (`VERSION` and `VERSION_LABEL`, the only place where it is defined)
 - Commit everything & create new tag
 ```bash
 git add .
@@ -467,5 +467,6 @@ git push origin master
 git tag 1.1.0-RELEASE 
 git push origin 1.1.0-RELEASE 
 ```
+- Build from a clean checkout : `--version` displays the git commit and its date (not the compilation date), and flags uncommitted changes. Binaries built without the makefile report `dev` as version
 - Create distribution `export GOPATH=~/go/ ; make distribution` and upload the ZIP generated under `bin/*.zip` on GitHub
 - Change Makefile (increase number, switch back to SNAPSHOT)
