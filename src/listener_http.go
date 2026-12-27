@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
 
@@ -10,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/labstack/echo/v4"
-	"github.com/labstack/echo/v4/middleware"
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 	probing "github.com/prometheus-community/pro-bing"
 	// "github.com/mdlayher/arp" // for mac > ip conversion
 )
@@ -90,11 +91,8 @@ func dumpRoute(route string) {
 // requires defined interface ...
 // }
 
-func renderResult(c echo.Context, status int, result interface{}) error {
+func renderResult(c *echo.Context, status int, result interface{}) error {
 	// c.Response().Header().Set(echo.HeaderContentType, echo.MIMEApplicationXMLCharsetUTF8) // echo.MIMETextXMLCharsetUTF8)
-
-	// Return status cope
-	c.Response().WriteHeader(status)
 
 	// Proper formatting per what is expected in the query
 	format := c.QueryParam("format")
@@ -150,7 +148,9 @@ func ListenHTTP(port int) {
 	*/
 
 	e := echo.New()
-	e.HideBanner = true
+
+	// Has to be done before routing (= Pre, not Use), in order to have /sleep/ handled like /sleep
+	e.Pre(middleware.RemoveTrailingSlash())
 
 	// e.File("/", "public/index.html")
 	// e.Static("/", "public")
@@ -160,7 +160,7 @@ func ListenHTTP(port int) {
 		logger.Infof("HTTP starting on port [" + colorer.Green(strconv.Itoa(port)) + "], without auth")
 	} else {
 		logger.Infof("HTTP starting on port [" + colorer.Green(strconv.Itoa(port)) + "], with auth activated : login [" + configuration.Auth.Login + "], password [" + strings.Repeat("*", len(configuration.Auth.Password)) + "]")
-		e.Use(middleware.BasicAuth(func(username, password string, c echo.Context) (bool, error) {
+		e.Use(middleware.BasicAuth(func(c *echo.Context, username, password string) (bool, error) {
 			if username == configuration.Auth.Login && password == configuration.Auth.Password {
 				return true, nil
 			}
@@ -169,7 +169,7 @@ func ListenHTTP(port int) {
 	}
 
 	dumpRoute("")
-	e.GET("/", func(c echo.Context) error {
+	e.GET("/", func(c *echo.Context) error {
 		result := &RestResult{}
 		result.Application = Version.ApplicationName
 		result.Version = Version.GetVersion()
@@ -204,7 +204,7 @@ func ListenHTTP(port int) {
 	// N.B.: sleep operation is now registred through commands below
 	for _, command := range configuration.Commands {
 		dumpRoute(command.Operation)
-		e.GET("/"+command.Operation, func(c echo.Context) error {
+		e.GET("/"+command.Operation, func(c *echo.Context) error {
 
 			items := strings.Split(c.Request().URL.Path, "/")
 			operation := items[1]
@@ -234,7 +234,7 @@ func ListenHTTP(port int) {
 	}
 
 	dumpRoute("quit")
-	e.GET("/quit", func(c echo.Context) error {
+	e.GET("/quit", func(c *echo.Context) error {
 		result := &RestOperationResult{
 			Operation: "quit",
 			Result:    true,
@@ -245,12 +245,12 @@ func ListenHTTP(port int) {
 	})
 
 	dumpRoute("state/local/online")
-	e.GET("/state/local/online", func(c echo.Context) error {
+	e.GET("/state/local/online", func(c *echo.Context) error {
 		return c.String(http.StatusOK, "true")
 	})
 
 	dumpRoute("state/local")
-	e.GET("/state/local", func(c echo.Context) error {
+	e.GET("/state/local", func(c *echo.Context) error {
 		result := &RestStateResult{
 			Host:  "localhost",
 			State: HOST_STATE_ONLINE,
@@ -259,7 +259,7 @@ func ListenHTTP(port int) {
 	})
 
 	dumpRoute("state/ip/:ip")
-	e.GET("/state/ip/:ip", func(c echo.Context) error {
+	e.GET("/state/ip/:ip", func(c *echo.Context) error {
 		ip := c.Param("ip")
 		result := pingIp(ip)
 		return renderResult(c, http.StatusOK, result)
@@ -267,7 +267,7 @@ func ListenHTTP(port int) {
 
 	/*
 		dumpRoute("state/mac/:mac")
-		e.GET("/state/ip/:ip", func(c echo.Context) error {
+		e.GET("/state/ip/:ip", func(c *echo.Context) error {
 		mac := c.Param("mac")
 		ip := retrieveIpFromMac(mac)
 		result := pingIp(ip)
@@ -275,7 +275,7 @@ func ListenHTTP(port int) {
 	*/
 
 	dumpRoute("wol/:mac")
-	e.GET("/wol/:mac", func(c echo.Context) error {
+	e.GET("/wol/:mac", func(c *echo.Context) error {
 		result := &RestOperationResult{
 			Operation: "wol",
 			Result:    true,
@@ -293,7 +293,9 @@ func ListenHTTP(port int) {
 	})
 
 	// localIp := "0.0.0.0"
-	if err := e.Start(":" + strconv.Itoa(port)); err != http.ErrServerClosed {
+	// Not e.Start() : it intercepts SIGINT / SIGTERM to only stop the HTTP server, the daemon would then survive those signals
+	server := echo.StartConfig{Address: ":" + strconv.Itoa(port), HideBanner: true, HidePort: true}
+	if err := server.Start(context.Background(), e); err != nil {
 		if configuration.ExitIfAnyPortIsAlreadyUsed {
 			logger.Errorf("Unable to start HTTP listener on port [" + strconv.Itoa(port) + "] (program will be stopped, per configuration) : " + err.Error())
 			defer ExitDaemon("port already taken")

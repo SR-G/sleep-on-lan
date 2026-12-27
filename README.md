@@ -40,6 +40,8 @@ http://127.0.0.1:8009/state/ip/:ip                   // will output the local st
 
 (all available endpoints are displayed in the logs of the process when it starts)
 
+All endpoints work with or without a trailing slash (`/sleep` and `/sleep/` are the same).
+
 ![Example of HTTP endpoint](sleep-on-lan-http.png)
 
 You can then easily send any computer running Sleep-On-LAN with an HTTP request, with CURL or anything else : `curl http://192.168.8.4:8009/sleep`, for example.
@@ -105,7 +107,7 @@ Authed REST may still be triggered from a remote host, if needed, through :
 curl http://myusername:mypassword@<IP>:<HTTP PORT>/sleep
 ```
 
-Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis (by adding a `?format=JSON` to the request, one would retrieve a JSON result).
+Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis (by adding a `?format=JSON` to the request, one would retrieve a JSON result). JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
 
 **LogLevel** defines the log level to use. Available values are NONE|OFF, DEBUG, INFO, WARN|WARNING, ERROR. Logs are just written to the stderr/stdout outputs.
 
