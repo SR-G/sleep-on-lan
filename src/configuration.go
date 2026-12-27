@@ -115,14 +115,14 @@ func (conf *Configuration) Parse() error {
 		if len(splitted) == 2 {
 			listenerConfiguration.port, _ = strconv.Atoi(splitted[1])
 		}
-		if strings.EqualFold(key, "UDP") {
-			listenerConfiguration.nature = "UDP"
+		if strings.EqualFold(key, LISTENER_UDP) {
+			listenerConfiguration.nature = LISTENER_UDP
 			conf.listenersConfiguration = append(conf.listenersConfiguration, *listenerConfiguration)
-		} else if strings.EqualFold(key, "HTTP") {
-			listenerConfiguration.nature = "HTTP"
+		} else if strings.EqualFold(key, LISTENER_HTTP) {
+			listenerConfiguration.nature = LISTENER_HTTP
 			conf.listenersConfiguration = append(conf.listenersConfiguration, *listenerConfiguration)
 		} else {
-			logger.Errorf("Unknown listener type [" + colorer.Red(key) + "], valid values are : UDP, HTTP")
+			logger.Errorf("Unknown listener type [" + colorer.Red(key) + "], valid values are : " + LISTENER_UDP + ", " + LISTENER_HTTP)
 		}
 	}
 	logger.Debugf("Configuration loaded", conf)

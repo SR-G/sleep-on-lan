@@ -203,9 +203,9 @@ func startDaemon() {
 		// Starts listeners, per configuration
 		for _, listenerConfiguration := range configuration.listenersConfiguration {
 			if listenerConfiguration.active {
-				if strings.EqualFold(listenerConfiguration.nature, "UDP") {
+				if strings.EqualFold(listenerConfiguration.nature, LISTENER_UDP) {
 					go ListenUDP(listenerConfiguration.port)
-				} else if strings.EqualFold(listenerConfiguration.nature, "HTTP") {
+				} else if strings.EqualFold(listenerConfiguration.nature, LISTENER_HTTP) {
 					go ListenHTTP(listenerConfiguration.port)
 				}
 			}
