@@ -4,17 +4,17 @@
 
 Wake-on-LAN is a standard low-level protocol implemented in various hardware. At this time, there is not standard to make the opposite and send a computer in sleep mode.
 
-This project allows a windows or linux box to be put into sleep from any other device. 
+This project allows a windows, linux or macOS box to be put into sleep from any other device. 
 
 It works with the exact same magic packet than for Wake-On-LAN, the only difference is that the MAC address has to be written in reverse order.
 
 Technically, you have to run a little daemon (the `sleep-on-lan` program on your computeri, server, NAS, ... that will listen the same Wake-On-LAN port and send the computer in sleep mode when the reversed MAC address received matches a local address. Additionnaly, it can also be triggered through a REST endpoint (with something like `curl`). Executed commands are fully customizable.
 
-Written in `go`, the code shoud run on linux and windows platforms.
+Written in `go`, the code shoud run on linux, windows and macOS platforms (macOS support is experimental, see [Under macOS](#under-macos)).
 
 ## Usage
 
-Grab the latest windows + linux release or snapshot : https://github.com/SR-G/sleep-on-lan/releases/
+Grab the latest windows + linux release or snapshot : https://github.com/SR-G/sleep-on-lan/releases/ (for macOS, see [Under macOS](#under-macos))
 
 ### Sleep through UDP
 
@@ -42,7 +42,7 @@ http://127.0.0.1:8009/state/ip/:ip                   // will output the local st
 
 ![Example of HTTP endpoint](sleep-on-lan-http.png)
 
-You can then easily send any computer running Sleep-On-LAN with an HTTP request, with CURL or anything else : `curl http://192.168.8.4:8009/sleep/`, for example.
+You can then easily send any computer running Sleep-On-LAN with an HTTP request, with CURL or anything else : `curl http://192.168.8.4:8009/sleep`, for example.
 
 All other registered custom commands (per configuration) can be triggered in the same way.
 
@@ -51,8 +51,8 @@ All other registered custom commands (per configuration) can be triggered in the
 An optional configuration file may be used. See [configuration examples](resources/configuration/default/). Order of priority for configuration filenames are : 
 
 1. The filename manually configured inside the command line with the `--config` parameter (if available on disk)
-2. (linux only) A filename under `/etc/sol.json` (if available on disk)
-3. (linux only) A filename under `/etc/sleep-on-lan.json` (if available on disk)
+2. (linux and macOS only) A filename under `/etc/sol.json` (if available on disk)
+3. (linux and macOS only) A filename under `/etc/sleep-on-lan.json` (if available on disk)
 4. A filename alongside the `sol` binary (i.e., in the same folder) and named `sol.json` (if available on disk)
 5. Otherwise, default values will be taken in account
 
@@ -86,7 +86,7 @@ Several listeners may be defined (e.g., "UDP:7", "UDP:9", "HTTP:8009")
 
 If no configuration file is provided, UDP:9 and HTTP:8009 are assumed by default.
 
-The REST services are exposed on 0.0.0.0 and are thus accessibles from http://localhost/, http://127.0.0.1/, http://192.168.1.x/ and so on.
+The REST services are exposed on 0.0.0.0 and are thus accessibles from http://localhost:8009/, http://127.0.0.1:8009/, http://192.168.1.x:8009/ and so on.
 
 Rest service may be secured if needed through an optional `Auth` configuration (a `Basic Auth` is triggered on all REST services as soon as this `Auth` section is defined) : 
 
@@ -102,7 +102,7 @@ Rest service may be secured if needed through an optional `Auth` configuration (
 Authed REST may still be triggered from a remote host, if needed, through : 
 
 ```
-curl http://myusername:mypassword@<IP>/sleep/
+curl http://myusername:mypassword@<IP>:<HTTP PORT>/sleep
 ```
 
 Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis (by adding a `?format=JSON` to the request, one would retrieve a JSON result).
@@ -127,7 +127,7 @@ Default output from REST command is `XML` but may be switched from a configurati
 
 **Commands** defines the available commands.
 
-By default, on both windows and linux, only one command is defined : sleep command (through `systemctl suspend` on (recent) systemd linux, `pm-suspend` on (old) linux and a DLL API call on windows).
+By default, a sleep command is defined on all platforms (through `systemctl suspend` on linux, `pmset sleepnow` on macOS and a DLL API call on windows). On windows, `hibernate` and `shutdown` commands are also defined.
 
 You may customize / override this behavior, or add new commands (that will then be available under `http://<IP>:<HTTP PORT>/<operation>` if a HTTP listener is defined), if needed.
 
@@ -137,7 +137,7 @@ Each command has 4 attributes :
 - "Default" : true or false. Default command will be executed when UDP magic packets are received. If only one command is defined, it will automatically be the default one
 - "Command" : for external commands, the exact command that has to be executed (see examples below). May have to contain full path on windows.
 
-Example 1 : only one (default) operation that will shutdown the system on windows. Through HTTP, the operation will be triggerable with `http://<IP>:<PORT_HTTP>/halt/`.
+Example 1 : only one (default) operation that will shutdown the system on windows. Through HTTP, the operation will be triggerable with `http://<IP>:<HTTP PORT>/halt`.
 
 <pre>
   "Commands" : [ 
@@ -273,7 +273,47 @@ You may of course daemonize the process or launch it through an external monitor
       ```
   3. Logs are then found in a regular way inside `journalctl` (`journalctl -xe`, ...)
 
+### Under macOS
 
+macOS support is **experimental** : please report on [issue #78](https://github.com/SR-G/sleep-on-lan/issues/78) whether it works for you.
+
+#### Build
+
+There is no macOS binary in the releases yet. With [go](https://go.dev/dl/) installed (go 1.26 requires macOS 12 or later, go 1.27 requires macOS 13 or later), from a clone of this repository :
+
+```bash
+cd src
+go build -o sol .
+```
+
+To build from another system, add `GOOS=darwin` and either `GOARCH=arm64` (Apple Silicon) or `GOARCH=amd64` (Intel) before `go build`. A binary downloaded from the internet may be blocked by macOS until you run `xattr -d com.apple.quarantine sol`.
+
+#### Start automatically
+
+Install it as a daemon with the provided [launchd file](resources/script/sleep-on-lan.plist), from the `src` folder :
+
+```bash
+sudo mkdir -p /usr/local/bin
+sudo install -m 755 sol /usr/local/bin/sol
+sudo install -o root -g wheel -m 644 ../resources/script/sleep-on-lan.plist /Library/LaunchDaemons/sleep-on-lan.plist
+sudo launchctl bootstrap system /Library/LaunchDaemons/sleep-on-lan.plist
+```
+
+An optional configuration may be stored under `/etc/sol.json`. Logs are written in `/var/log/sleep-on-lan.log`.
+
+Use a daemon (`/Library/LaunchDaemons`) and not an agent (`LaunchAgents`) : since macOS 15, agents need an extra "Local Network" permission to receive the magic packets.
+
+Removal :
+
+```bash
+sudo launchctl bootout system/sleep-on-lan
+sudo rm /Library/LaunchDaemons/sleep-on-lan.plist
+```
+
+#### Troubleshooting
+
+- The MAC address to reverse is the one displayed in the logs at start. On Wi-Fi, it may change if "Private Wi-Fi Address" is enabled for the network.
+- If the macOS firewall is enabled, incoming connections have to be allowed for `sol`.
 
 ## Miscellaneous
 
@@ -282,7 +322,7 @@ You may of course daemonize the process or launch it through an external monitor
 Just launch `sol help` : 
 
 ```
-Sleep-On-LAN - Daemon allowing to send a linux or windows computer to sleep
+Sleep-On-LAN - Daemon allowing to send a linux, windows or macOS computer to sleep
 
   Usage:
     Sleep-On-LAN [generate-configuration]
