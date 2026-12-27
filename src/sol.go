@@ -60,7 +60,7 @@ func init() {
 	flaggy.Bool(&verbose, "v", "verbose", "Force DEBUG log level (will override what may be defined in JSON configuration)")
 
 	flaggy.SetName("Sleep-On-LAN")
-	flaggy.SetDescription("Daemon allowing to send a linux or windows computer to sleep")
+	flaggy.SetDescription("Daemon allowing to send a linux, windows or macOS computer to sleep")
 	flaggy.DefaultParser.ShowHelpOnUnexpected = true
 	flaggy.SetVersion(Version.String())
 
