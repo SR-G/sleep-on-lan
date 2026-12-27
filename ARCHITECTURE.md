@@ -1,0 +1,70 @@
+# Architecture
+
+One process and one flat Go package. Listeners receive a trigger, a command is chosen from the configuration, and platform code executes it.
+
+```
+UDP packet --> listener_udp.go  -- reversed MAC is local? --> default command --+
+                                                                                +--> ExecuteCommand (sleeper_<goos>.go)
+HTTP GET ----> listener_http.go -- /<operation> ------------> named command ----+
+```
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `sol.go` | Flags, configuration file lookup, startup, `exit` channel. Flags are parsed in `init()`. |
+| `configuration.go` | JSON model, defaults, validation |
+| `listener_udp.go` | UDP loop, MAC extraction and matching |
+| `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |
+| `sleeper_linux.go`, `sleeper_windows.go`, `sleeper_darwin.go` | Platform contract (below) |
+| `utils_network.go` | Interfaces, magic packet encoding and sending |
+| `utils_system.go` | `Execute`: runs an external command |
+
+## Startup
+
+1. The first existing file wins: `--config`, then the platform paths (Linux and macOS: `/etc/sol.json`, `/etc/sleep-on-lan.json`), then `sol.json` beside the binary. With none, defaults apply. A missing `--config` file is not an error; lookup simply continues.
+2. `InitDefaultConfiguration`, `Load`, `RefineLogger`, `Parse`. `Parse` adds the platform's default commands when none are configured.
+3. Each listener runs in its own goroutine. `main` blocks on `exit`, fed by `/quit` or, if `ExitIfAnyPortIsAlreadyUsed` is set, by a listener that cannot start.
+
+## Platform contract
+
+Files are selected by Go's `_<goos>.go` filename suffix. Each platform must define:
+
+| Symbol | Purpose |
+| --- | --- |
+| `(*Configuration) RegisterDefaultCommand()` | Set `conf.Commands` when the user configured none |
+| `RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename` | System-wide configuration paths |
+| `ExecuteCommand(CommandConfiguration)` | Run a command according to its type |
+
+| | Default commands | Types supported |
+| --- | --- | --- |
+| Linux | `sleep` (`systemctl suspend`) | `external` |
+| macOS | `sleep` (`/usr/bin/pmset sleepnow`) | `external` |
+| Windows | `sleep` (default), `hibernate`, `shutdown` | `internal-dll`, `external` |
+
+Any other target fails to compile on exactly these three symbols.
+
+## Behaviour worth knowing
+
+- **Ports:** a listener with a missing, zero or invalid port uses `DEFAULT_PORT_UDP` (9) or `DEFAULT_PORT_HTTP` (8009).
+- **Routes are exact:** `/sleep/` with a trailing slash returns 404.
+- **UDP matching is loose.** Bytes 6 to 11 are read, reversed and compared with local MACs. Neither the `FF` header nor the 16 repetitions are checked, so any packet of 12 bytes or more with the right bytes triggers the command.
+- **Only interfaces that have an IP address count**, because `LocalNetworkMap` is keyed by address.
+- **UDP runs only the default command**; HTTP reaches all of them.
+- **Repeated packets repeat the command** unless `AvoidDualUDPSending` is active. Many senders emit several packets, a recurring source of "goes back to sleep after waking" reports (#22, #59).
+- `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps.
+- `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work.
+- HTTP listens on all interfaces, has no authentication by default, and uses GET for actions, `/quit` included.
+
+## Known defects
+
+Found by reading and, where marked, reproduced on Linux on 2026-12-27. None is fixed.
+
+| Defect | Where | Reproduced |
+| --- | --- | --- |
+| JSON responses are sent as `text/plain`: the status is written before the header | `renderResult` | yes |
+| `/wol/:mac` reports success for an invalid MAC; send errors are dropped too | `listener_http.go` | yes (invalid MAC) |
+| `/state/ip/:ip` reports `offline` instead of `unknown` when the ping cannot start | `pingIp` | yes |
+| `generate-configuration` on Windows omits default commands: the global is set, not the receiver | `sleeper_windows.go`, `RegisterDefaultCommand` | no |
+| Linux logs the command text in the `type` field | `sleeper_linux.go`, `ExecuteCommand` | yes |
+| `isActionInProgress` is shared between goroutines without synchronisation | `listener_udp.go` | no |
