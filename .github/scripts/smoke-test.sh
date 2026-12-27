@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Checks a sol binary end to end WITHOUT sleeping the machine : commands only create marker files.
+# Usage : smoke-test.sh <sol binary>   (default ports 9/UDP and 8009/TCP must be free and bindable)
+set -euo pipefail
+
+SOL=$1
+WORK=$(mktemp -d)
+PID=""
+cleanup() {
+	status=$?
+	if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; fi
+	if [ "$status" -ne 0 ]; then echo "FAILED, daemon logs :"; cat "$WORK/run.log" 2>/dev/null || true; fi
+	rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+wait_for() { # <description> <command...>
+	local description=$1
+	shift
+	for _ in $(seq 1 50); do
+		if "$@" >/dev/null 2>&1; then echo "OK : $description"; return 0; fi
+		sleep 0.2
+	done
+	echo "KO : $description"
+	return 1
+}
+
+if [ "$(uname)" = "Darwin" ]; then
+	test -x /usr/bin/pmset
+	"$SOL" generate-configuration > "$WORK/default.json"
+	grep -q '"/usr/bin/pmset sleepnow"' "$WORK/default.json"
+	echo "OK : default macOS command"
+fi
+
+# Listeners have no port on purpose : default ones have to be used
+cat > "$WORK/sol.json" <<JSON
+{
+  "Listeners": ["UDP", "HTTP"],
+  "ExitIfAnyPortIsAlreadyUsed": true,
+  "Commands": [
+    {"Operation": "from-udp", "Command": "/usr/bin/touch $WORK/udp", "Default": true, "Type": "external"},
+    {"Operation": "from-http", "Command": "/usr/bin/touch $WORK/http", "Default": false, "Type": "external"}
+  ]
+}
+JSON
+"$SOL" -c "$WORK/sol.json" > "$WORK/run.log" 2>&1 &
+PID=$!
+
+wait_for "HTTP listener on default port" curl -sf http://127.0.0.1:8009/state/local/online
+wait_for "UDP listener on default port" grep -F 'UDP packets on port [9]' "$WORK/run.log"
+
+curl -sf http://127.0.0.1:8009/from-http > /dev/null
+wait_for "command executed through HTTP" test -f "$WORK/http"
+test ! -f "$WORK/udp"
+
+curl -sf 'http://127.0.0.1:8009/?format=JSON' > "$WORK/index.json"
+python3 - "$WORK/index.json" <<'PY'
+import json, socket, sys
+hosts = json.load(open(sys.argv[1]))["Hosts"]["Hosts"]
+mac = next(h["MacAddress"] for h in hosts if len(h["MacAddress"]) == 17 and h["MacAddress"] != "00:00:00:00:00:00")
+packet = b"\xff" * 6 + bytes.fromhex(mac.replace(":", ""))[::-1] * 16
+socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(packet, ("127.0.0.1", 9))
+PY
+wait_for "command executed through UDP" test -f "$WORK/udp"
+
+curl -sf http://127.0.0.1:8009/quit > /dev/null
+wait "$PID"
+PID=""
+echo "OK : daemon stopped"

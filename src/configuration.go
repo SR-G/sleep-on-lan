@@ -57,7 +57,7 @@ type ListenerConfiguration struct {
 }
 
 func (conf *Configuration) InitDefaultConfiguration() {
-	conf.Listeners = []string{"UDP:9", "HTTP:8009"}
+	conf.Listeners = []string{LISTENER_UDP + ":" + strconv.Itoa(DEFAULT_PORT_UDP), LISTENER_HTTP + ":" + strconv.Itoa(DEFAULT_PORT_HTTP)}
 	conf.LogLevel = "INFO"
 	conf.BroadcastIP = "192.168.255.255"
 	conf.HTTPOutput = "XML"
@@ -112,14 +112,26 @@ func (conf *Configuration) Parse() error {
 		var key = splitted[0]
 		var listenerConfiguration = new(ListenerConfiguration)
 		listenerConfiguration.active = true
-		if len(splitted) == 2 {
-			listenerConfiguration.port, _ = strconv.Atoi(splitted[1])
+		// port stays at 0 when missing or invalid, and is then replaced by the default one of the listener
+		if len(splitted) == 2 && splitted[1] != "" {
+			port, err := strconv.Atoi(splitted[1])
+			if err != nil {
+				logger.Warningf("Invalid port in listener [%s], will use the default port", colorer.Yellow(s))
+			} else {
+				listenerConfiguration.port = port
+			}
 		}
 		if strings.EqualFold(key, LISTENER_UDP) {
 			listenerConfiguration.nature = LISTENER_UDP
+			if listenerConfiguration.port == 0 {
+				listenerConfiguration.port = DEFAULT_PORT_UDP
+			}
 			conf.listenersConfiguration = append(conf.listenersConfiguration, *listenerConfiguration)
 		} else if strings.EqualFold(key, LISTENER_HTTP) {
 			listenerConfiguration.nature = LISTENER_HTTP
+			if listenerConfiguration.port == 0 {
+				listenerConfiguration.port = DEFAULT_PORT_HTTP
+			}
 			conf.listenersConfiguration = append(conf.listenersConfiguration, *listenerConfiguration)
 		} else {
 			logger.Errorf("Unknown listener type [" + colorer.Red(key) + "], valid values are : " + LISTENER_UDP + ", " + LISTENER_HTTP)

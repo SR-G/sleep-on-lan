@@ -4,10 +4,13 @@ const (
 	COMMAND_TYPE_EXTERNAL     = "external"
 	COMMAND_TYPE_INTERNAL_DLL = "internal-dll"
 
-	DEFAULT_COMMAND_SLEEP     = "sleep"     // both windows and linux
+	DEFAULT_COMMAND_SLEEP     = "sleep"     // all platforms
 	DEFAULT_COMMAND_HIBERNATE = "hibernate" // windows only
 	DEFAULT_COMMAND_SHUTDOWN  = "shutdown"  // windows only
 
 	LISTENER_UDP  = "UDP"
 	LISTENER_HTTP = "HTTP"
+
+	DEFAULT_PORT_UDP  = 9    // used when a listener is configured without port
+	DEFAULT_PORT_HTTP = 8009 // used when a listener is configured without port
 )
