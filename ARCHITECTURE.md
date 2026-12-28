@@ -64,5 +64,4 @@ Found by reading and, where marked, reproduced on Linux on 2026-12-27. None is f
 | Defect | Where | Reproduced |
 | --- | --- | --- |
 | `/wol/:mac` reports success for an invalid MAC; send errors are dropped too | `listener_http.go` | yes (invalid MAC) |
-| `/state/ip/:ip` reports `offline` instead of `unknown` when the ping cannot start | `pingIp` | yes |
 | `generate-configuration` on Windows omits default commands: the global is set, not the receiver | `sleeper_windows.go`, `RegisterDefaultCommand` | no |

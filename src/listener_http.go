@@ -115,18 +115,25 @@ func pingIp(ip string) *RestStateResult {
 	}
 	pinger, err := probing.NewPinger(ip)
 	if err != nil {
-		logger.Infof("Can't retrieve PING results (rights problems when executing sol, maybe ?) : %v", err)
+		logger.Errorf("Can't resolve host [%s] : %v", colorer.Red(ip), err)
 		result.State = HOST_STATE_UNKNOWN
+		return result
 	}
 	pinger.Count = 3
 	// pinger.Interval = // default is 1s, which is fine
 	pinger.Timeout = time.Second * 5
 	pinger.SetPrivileged(true)
-	pinger.Run()                                                                                                                                                                                                                                              // blocks until finished
+	runErr := pinger.Run()                                                                                                                                                                                                                                    // blocks until finished
 	stats := pinger.Statistics()                                                                                                                                                                                                                              // get send/receive/rtt stats
 	logger.Infof("Ping results for [" + stats.Addr + "], [" + strconv.Itoa(stats.PacketsSent) + "] packets transmitted, [" + strconv.Itoa(stats.PacketsRecv) + "] packets received, [" + strconv.FormatFloat(stats.PacketLoss, 'f', 2, 64) + "] packet loss") // , round-trip min/avg/max/stddev = " + stats.MinRtt + "/" + stats.AvgRtt + "/" + stats.MaxRtt + "/" + stats.StdDevRtt + "")
 	if stats.PacketsRecv == 0 {
-		result.State = HOST_STATE_OFFLINE
+		if runErr != nil {
+			// Nothing could be sent, so nothing is known about the remote host
+			logger.Errorf("Can't ping host [%s] (rights problems when executing sol, maybe ?) : %v", colorer.Red(ip), runErr)
+			result.State = HOST_STATE_UNKNOWN
+		} else {
+			result.State = HOST_STATE_OFFLINE
+		}
 	}
 	return result
 }

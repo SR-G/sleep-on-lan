@@ -42,6 +42,12 @@ http://127.0.0.1:8009/state/ip/:ip                   // will output the local st
 
 All endpoints work with or without a trailing slash (`/sleep` and `/sleep/` are the same).
 
+`/state/ip/:ip` pings the remote host and returns one of these states :
+
+- `online` : the host answered
+- `offline` : the ping was sent, but the host did not answer
+- `unknown` : the ping could not be sent (missing rights, host name not resolved, no network route...), the reason is in the logs. See [Port & rights on processes](#port--rights-on-processes) for the needed rights
+
 ![Example of HTTP endpoint](sleep-on-lan-http.png)
 
 You can then easily send any computer running Sleep-On-LAN with an HTTP request, with CURL or anything else : `curl http://192.168.8.4:8009/sleep`, for example.
@@ -246,6 +252,11 @@ nohup /path/to/sol_binary &gt; /var/log/sleep-on-lan.log 2&gt;&1 &
 </pre>
 
 So to summarize : if you are facing the error inside logs `listen udp :9: bind: permission denied`, you either need to run the program as root, either to apply the proper setcap permission.
+
+On Linux, the `/state/ip/:ip` endpoint also needs the right to send pings, otherwise it always returns `unknown`. When not running as `root`, grant both permissions at once (each `setcap` call replaces the previous one) :
+
+<pre>sudo setcap 'cap_net_bind_service,cap_net_raw=+ep' /path/to/sol_binary
+</pre>
 
 #### Daemonization
 
