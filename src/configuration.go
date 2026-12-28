@@ -147,6 +147,16 @@ func (conf *Configuration) Parse() error {
 			logger.Warningf("Only one command found in configuration, [" + colorer.Yellow(conf.Commands[0].Operation) + "], and this command is not set as default : forcing default")
 			conf.Commands[0].IsDefault = true
 		}
+	} else {
+		defaultFound := false
+		for _, command := range conf.Commands {
+			if command.IsDefault {
+				defaultFound = true
+			}
+		}
+		if !defaultFound {
+			logger.Errorf("Multiple commands found in configuration [" + strconv.Itoa(len(conf.Commands)) + "] but none of them is defined as default, please review your configuration")
+		}
 	}
 
 	// Set type to external if not provided
