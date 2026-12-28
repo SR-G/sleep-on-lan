@@ -139,8 +139,7 @@ func pingIp(ip string) *RestStateResult {
 }
 
 func ExecuteActionWithDelay(availableCommand CommandConfiguration) {
-	delay, _ := time.ParseDuration(configuration.DelayBeforeCommands.Delay)
-	time.Sleep(delay)
+	time.Sleep(configuration.DelayBeforeCommands.Delay.Duration)
 	ExecuteCommand(availableCommand)
 }
 

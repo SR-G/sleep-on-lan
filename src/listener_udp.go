@@ -63,8 +63,7 @@ func ListenUDP(port int) {
 }
 
 func doActionWithDelay() {
-	delay, _ := time.ParseDuration(configuration.AvoidDualUDPSending.Delay)
-	time.Sleep(delay)
+	time.Sleep(configuration.AvoidDualUDPSending.Delay.Duration)
 	// Released before the execution : only packets received during the delay are discarded
 	isActionInProgress.Store(false)
 	doAction()

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Configuration struct {
@@ -23,14 +24,33 @@ type Configuration struct {
 	listenersConfiguration []ListenerConfiguration // converted once parsed from Listeners (= internal representation, not an external configuration)
 }
 
+// Duration is a time.Duration written as a string ("100ms") in the JSON configuration
+type Duration struct {
+	time.Duration
+}
+
+func (d Duration) MarshalText() ([]byte, error) {
+	return []byte(d.String()), nil
+}
+
+// UnmarshalText never fails, as an invalid delay must not prevent the daemon from starting
+func (d *Duration) UnmarshalText(text []byte) error {
+	delay, err := time.ParseDuration(string(text))
+	if err != nil {
+		logger.Warningf("Invalid delay [%s] in configuration, no delay will be applied", colorer.Yellow(string(text)))
+	}
+	d.Duration = delay
+	return nil
+}
+
 type AvoidDualUDPSendingConfiguration struct {
-	Active bool   `json:"Active"`
-	Delay  string `json:"Delay"`
+	Active bool     `json:"Active"`
+	Delay  Duration `json:"Delay"`
 }
 
 type DelayBeforeCommandsConfiguration struct {
-	Active bool   `json:"Active"`
-	Delay  string `json:"Delay"`
+	Active bool     `json:"Active"`
+	Delay  Duration `json:"Delay"`
 }
 
 type AuthConfiguration struct {
@@ -40,6 +60,11 @@ type AuthConfiguration struct {
 
 func (a AuthConfiguration) isEmpty() bool {
 	return a.Login == "" && a.Password == ""
+}
+
+// String hides the password (same length) whenever the configuration is logged
+func (a AuthConfiguration) String() string {
+	return "{Login:" + a.Login + " Password:" + strings.Repeat("*", len(a.Password)) + "}"
 }
 
 type CommandConfiguration struct {
@@ -61,8 +86,8 @@ func (conf *Configuration) InitDefaultConfiguration() {
 	conf.BroadcastIP = "192.168.255.255"
 	conf.HTTPOutput = "XML"
 	conf.ExitIfAnyPortIsAlreadyUsed = false
-	conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: false, Delay: "100ms"}
-	conf.DelayBeforeCommands = DelayBeforeCommandsConfiguration{Active: true, Delay: "500ms"}
+	conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: false, Delay: Duration{100 * time.Millisecond}}
+	conf.DelayBeforeCommands = DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{500 * time.Millisecond}}
 	// default commands are registered on Parse() method, depending on the current operating system
 }
 
