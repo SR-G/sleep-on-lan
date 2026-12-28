@@ -115,7 +115,7 @@ func pingIp(ip string) *RestStateResult {
 	}
 	pinger, err := probing.NewPinger(ip)
 	if err != nil {
-		logger.Infof("Can't retrieve PING results (rights problems when executing sol, maybe ?)", err)
+		logger.Infof("Can't retrieve PING results (rights problems when executing sol, maybe ?) : %v", err)
 		result.State = HOST_STATE_UNKNOWN
 	}
 	pinger.Count = 3
@@ -285,7 +285,7 @@ func ListenHTTP(port int) {
 		logger.Infof("Now sending wol magic packet to MAC address [" + mac + "]")
 		magicPacket, err := EncodeMagicPacket(mac)
 		if err != nil {
-			logger.Errorf("Error while sending magic packet to MAC address ["+mac+"]", err)
+			logger.Errorf("Error while sending magic packet to MAC address [%s] : %v", mac, err)
 		} else {
 			magicPacket.Wake(configuration.BroadcastIP)
 		}

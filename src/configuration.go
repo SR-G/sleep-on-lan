@@ -136,7 +136,7 @@ func (conf *Configuration) Parse() error {
 			logger.Errorf("Unknown listener type [" + colorer.Red(key) + "], valid values are : " + LISTENER_UDP + ", " + LISTENER_HTTP)
 		}
 	}
-	logger.Debugf("Configuration loaded", conf)
+	logger.Debugf("Configuration loaded : %+v", conf)
 
 	// If only one command, then force default, and if no commands are found, inject default ones
 	var nbCommands = len(conf.Commands)

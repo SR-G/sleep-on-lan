@@ -21,7 +21,7 @@ func ExecuteCommand(Command CommandConfiguration) {
 		if user != nil {
 			usernameAsString = user.Name + "(" + user.Uid + ")"
 		}
-		logger.Infof("Executing operation [" + Command.Operation + "], type [" + Command.Command + "], command [" + Command.Command + "], current user [" + usernameAsString + "]")
+		logger.Infof("Executing operation [" + Command.Operation + "], type [" + Command.CommandType + "], command [" + Command.Command + "], current user [" + usernameAsString + "]")
 		sleepCommandLineImplementation(Command.Command)
 	} else {
 		logger.Infof("Unknown command type [" + Command.CommandType + "]")
@@ -35,7 +35,7 @@ func sleepCommandLineImplementation(cmd string) {
 	logger.Infof("Sleep implementation [linux], sleep command is [" + cmd + "]")
 	_, output, err := Execute(cmd)
 	if err != nil {
-		logger.Errorf("Can't execute command ["+cmd+"], output is : "+output+", error is : ", err)
+		logger.Errorf("Can't execute command [%s], output is : %s, error is : %v", cmd, output, err)
 	} else {
 		logger.Infof("Command correctly executed")
 	}

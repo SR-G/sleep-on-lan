@@ -43,7 +43,7 @@ func sleepCommandLineImplementation(cmd string) {
 	if cmd == "" {
 		cmd = "C:\\Windows\\System32\\rundll32.exe powrprof.dll,SetSuspendState 0,1,1"
 	}
-	logger.Infof("Sleep implementation [windows], sleep command is [", cmd, "]")
+	logger.Infof("Sleep implementation [windows], sleep command is [%s]", cmd)
 	_, _, err := Execute(cmd)
 	if err != nil {
 		logger.Errorf("Can't execute command [" + cmd + "] : " + err.Error())
@@ -90,6 +90,6 @@ func shutdownDLLImplementation() {
 		return nil
 	})
 	if err != nil {
-		logger.Errorf("Can't execute command")
+		logger.Errorf("Can't execute command : %v", err)
 	}
 }

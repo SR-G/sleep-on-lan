@@ -474,6 +474,11 @@ git push origin 1.1.0-RELEASE
 
 ### TODO
 
+- [x] Upgrade dependencies
+  - [x] Regular dependencies
+  - [x] Echo v4 to Echo v5
+    - [x] Allow endpoints with or without trailing slashes
 - [ ] Fully replace colored logging witgh slog features, maybe [tint](https://github.com/lmittmann/tint)
+- [ ] Replace flaggy with argweave
 - [ ] Implement IPv6
 - [ ] Expose endpoints for sleep-on-lan-companion
