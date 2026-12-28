@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/xml"
+	"fmt"
 	"net/http"
 
 	// "os"
@@ -77,6 +78,15 @@ const (
 	HOST_STATE_UNKNOWN = "unknown"
 )
 
+// Built-in routes, registered after the ones of the configured commands (and thus replacing them if they have the same name)
+const (
+	ROUTE_QUIT               = "quit"
+	ROUTE_STATE_LOCAL        = "state/local"
+	ROUTE_STATE_LOCAL_ONLINE = "state/local/online"
+	ROUTE_STATE_IP           = "state/ip/:ip"
+	ROUTE_WOL                = "wol/:mac"
+)
+
 type RestStateResult struct {
 	XMLName xml.Name `xml:"result" json:"-"`
 	State   string   `xml:"state"`
@@ -85,6 +95,27 @@ type RestStateResult struct {
 
 func dumpRoute(route string) {
 	logger.Infof("Registering route [" + colorer.Green("/"+route) + "]")
+}
+
+// findOperationConflicts describes the operations that can't be reached through HTTP, or that hide a built-in route
+func findOperationConflicts(commands []CommandConfiguration) []string {
+	var conflicts []string
+	seen := make(map[string]bool)
+	for _, command := range commands {
+		operation := command.Operation
+		switch operation {
+		case ROUTE_QUIT, ROUTE_STATE_LOCAL, ROUTE_STATE_LOCAL_ONLINE, ROUTE_STATE_IP, ROUTE_WOL:
+			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] has the same name as a built-in route, command [%s] won't be available through HTTP", colorer.Yellow(operation), command.Command))
+			continue
+		}
+		if seen[operation] {
+			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] is defined several times, command [%s] won't be available through HTTP (only the first one is)", colorer.Yellow(operation), command.Command))
+		} else if operation == "" {
+			conflicts = append(conflicts, fmt.Sprintf("Command [%s] has no operation name, it will be executed by [/] instead of displaying the status page", colorer.Yellow(command.Command)))
+		}
+		seen[operation] = true
+	}
+	return conflicts
 }
 
 // func retrieveIpFromMac(mac strinc) string {
@@ -207,14 +238,16 @@ func ListenHTTP(port int) {
 		return renderResult(c, http.StatusOK, result)
 	})
 
+	for _, conflict := range findOperationConflicts(configuration.Commands) {
+		logger.Warningf("%s", conflict)
+	}
+
 	// N.B.: sleep operation is now registred through commands below
 	for _, command := range configuration.Commands {
 		dumpRoute(command.Operation)
 		e.GET("/"+command.Operation, func(c *echo.Context) error {
-
-			items := strings.Split(c.Request().URL.Path, "/")
-			operation := items[1]
-
+			// Not from the URL : an operation may itself contain a "/"
+			operation := command.Operation
 			result := &RestOperationResult{
 				Operation: operation,
 				Result:    true,
@@ -239,8 +272,8 @@ func ListenHTTP(port int) {
 		})
 	}
 
-	dumpRoute("quit")
-	e.GET("/quit", func(c *echo.Context) error {
+	dumpRoute(ROUTE_QUIT)
+	e.GET("/"+ROUTE_QUIT, func(c *echo.Context) error {
 		result := &RestOperationResult{
 			Operation: "quit",
 			Result:    true,
@@ -250,13 +283,13 @@ func ListenHTTP(port int) {
 
 	})
 
-	dumpRoute("state/local/online")
-	e.GET("/state/local/online", func(c *echo.Context) error {
+	dumpRoute(ROUTE_STATE_LOCAL_ONLINE)
+	e.GET("/"+ROUTE_STATE_LOCAL_ONLINE, func(c *echo.Context) error {
 		return c.String(http.StatusOK, "true")
 	})
 
-	dumpRoute("state/local")
-	e.GET("/state/local", func(c *echo.Context) error {
+	dumpRoute(ROUTE_STATE_LOCAL)
+	e.GET("/"+ROUTE_STATE_LOCAL, func(c *echo.Context) error {
 		result := &RestStateResult{
 			Host:  "localhost",
 			State: HOST_STATE_ONLINE,
@@ -264,8 +297,8 @@ func ListenHTTP(port int) {
 		return renderResult(c, http.StatusOK, result)
 	})
 
-	dumpRoute("state/ip/:ip")
-	e.GET("/state/ip/:ip", func(c *echo.Context) error {
+	dumpRoute(ROUTE_STATE_IP)
+	e.GET("/"+ROUTE_STATE_IP, func(c *echo.Context) error {
 		ip := c.Param("ip")
 		result := pingIp(ip)
 		return renderResult(c, http.StatusOK, result)
@@ -280,8 +313,8 @@ func ListenHTTP(port int) {
 		return c.XMLPretty(http.StatusOK, result, "  ")
 	*/
 
-	dumpRoute("wol/:mac")
-	e.GET("/wol/:mac", func(c *echo.Context) error {
+	dumpRoute(ROUTE_WOL)
+	e.GET("/"+ROUTE_WOL, func(c *echo.Context) error {
 		result := &RestOperationResult{
 			Operation: "wol",
 			Result:    true,

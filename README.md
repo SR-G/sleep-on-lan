@@ -140,7 +140,7 @@ By default, a sleep command is defined on all platforms (through `systemctl susp
 You may customize / override this behavior, or add new commands (that will then be available under `http://<IP>:<HTTP PORT>/<operation>` if a HTTP listener is defined), if needed.
 
 Each command has 4 attributes :
-- "Operation" : the name of the operation (for the HTTP url)
+- "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise a warning is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is)
 - "Type" : the type of the operation, either "external" (by default, for remote execution) or "internal-dll" (on windows, to trigger a sleep  through a DLL API call)
 - "Default" : true or false. Default command will be executed when UDP magic packets are received. If only one command is defined, it will automatically be the default one
 - "Command" : for external commands, the exact command that has to be executed (see examples below). May have to contain full path on windows.
