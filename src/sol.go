@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/SR-G/argweave"
 	"github.com/SR-G/sul"
 	"github.com/labstack/gommon/color"
 	"github.com/mattn/go-colorable"
@@ -64,7 +65,7 @@ func executeCommandGenerateConfiguration() {
 			if _, err := os.Stat(commandLineOptions.ConfigurationFileName); err == nil {
 				logger.Errorf("Can't generate default JSON configuration info [" + colorer.Red(commandLineOptions.ConfigurationFileName) + "] : file already exist")
 			} else {
-				logger.Infof("Writing default JSON configuration into [" + colorer.Green(commandLineOptions.ConfigurationFileName) + "]")
+				logger.Debugf("Writing default JSON configuration into [" + colorer.Green(commandLineOptions.ConfigurationFileName) + "]")
 
 				file, err := os.OpenFile(commandLineOptions.ConfigurationFileName, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0666)
 				if err != nil {
@@ -78,7 +79,7 @@ func executeCommandGenerateConfiguration() {
 				if err != nil {
 					logger.Errorf("Can't write JSON content into [%s] : %v", colorer.Red(commandLineOptions.ConfigurationFileName), err)
 				} else {
-					logger.Infof("Bytes written : " + strconv.Itoa(bytesWritten))
+					logger.Debugf("Bytes written : " + strconv.Itoa(bytesWritten))
 				}
 			}
 		}
@@ -120,7 +121,7 @@ func determineConfigurationFileName() string {
 	return fullConfigurationFileName
 }
 
-func startDaemon() {
+func startDaemon() int {
 	// Check which configuration file to use (either from --config, either sol.json file alongside the binary, either default values)
 	fullConfigurationFileName := determineConfigurationFileName()
 
@@ -148,6 +149,7 @@ func startDaemon() {
 
 	if !configurationOk {
 		logger.Errorf("Stopping daemon due to configuration errors : " + colorer.Red(configurationError))
+		return argweave.OS_EXIT_OPTIONS_IN_ERROR
 	} else {
 		logger.Infof("Application [" + colorer.Green(Version.ApplicationName) + "], version [" + colorer.Green(Version.GetVersion()) + "], compilation timestamp [" + colorer.Green(Version.CompilationTimestamp) + "], git commit [" + colorer.Green(Version.Commit) + "]")
 
@@ -180,7 +182,7 @@ func startDaemon() {
 
 		// Blocks forever ... excepted if there are some start errors (depending on configuration)
 		<-exit
-		return
+		return argweave.OS_EXIT_OK
 	}
 }
 
@@ -197,7 +199,8 @@ func main() {
 	// Handling subcommands, if any
 	if commandLineOptions.Action == COMMAND_GENERATE_CONFIGURATION {
 		executeCommandGenerateConfiguration()
+		os.Exit(argweave.OS_EXIT_OK)
 	} else {
-		startDaemon()
+		os.Exit(startDaemon())
 	}
 }
