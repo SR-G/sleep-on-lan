@@ -25,7 +25,7 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 ## Startup
 
 1. The first existing file wins: `--config`, then the platform paths (Linux and macOS: `/etc/sol.json`, `/etc/sleep-on-lan.json`), then `sol.json` beside the binary. With none, defaults apply. A missing `--config` file is not an error; lookup simply continues.
-2. `loadConfiguration` runs `InitDefaultConfiguration`, `Load`, `RefineLogger`, `ApplyDefaults`, `Validate`. `ApplyDefaults` converts the listeners and adds the platform's default commands when none are configured; it never fails. `Validate` changes nothing and separates problems, which are logged as errors while the daemon still starts (listeners, delays, operation names, default command), from fatal errors (command types). Fatal errors, unknown log level included, are reported together with exit code 2. An unreadable or invalid JSON file stops at `Load`.
+2. `loadConfiguration` runs `InitDefaultConfiguration`, `Load`, `RefineLogger`, `ApplyDefaults`, `Validate`. `ApplyDefaults` converts the listeners and adds the platform's default commands when none are configured; it never fails. `Validate` changes nothing and separates problems, which are logged as errors while the daemon still starts (listeners, delays, operation names, default command), from fatal errors (command types). Fatal errors, unknown log level included, are reported together with exit code 2. Errors that stop the daemon use `logger.Criticalf`, which ignores the log level. An unreadable or invalid JSON file stops at `Load`.
 3. `main` creates a context cancelled by SIGINT or SIGTERM, and calls `Daemon.Run`, which runs each listener in its own goroutine.
 4. `Run` returns once the context is cancelled or `/quit` is called (exit code 0), or, if `ExitIfAnyPortIsAlreadyUsed` is set, when a listener fails (exit code 1). It first closes the UDP sockets and leaves 2 seconds to the ongoing HTTP requests. Commands still waiting for their delay are dropped; running ones are neither interrupted nor awaited.
 
@@ -61,5 +61,5 @@ Any other target fails to compile on exactly these three symbols.
 - **Commands never block the UDP loop**, so packets do not pile up in the socket while one runs.
 - **A packet read after the command has ended still triggers it again.** Many senders emit several packets, a recurring source of "goes back to sleep after waking" reports (#22, #59). `AvoidDualUDPSending` widens the protected window by its delay.
 - `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps; `AvoidDualUDPSending` applies to UDP only.
-- `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work.
+- `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work. It returns stdout and stderr together, which are logged if the command fails.
 - HTTP listens on all interfaces, has no authentication by default, and uses GET for actions, `/quit` included.

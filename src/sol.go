@@ -141,7 +141,7 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 	fullConfigurationFileName, err := determineConfigurationFileName(options)
 	if err != nil {
 		// One line per log, whereas joined errors are separated by line breaks
-		logger.Errorf("Stopping daemon due to configuration errors : %s", colorer.Red(strings.ReplaceAll(err.Error(), "\n", " ; ")))
+		logger.Criticalf("Stopping daemon due to configuration errors : %s", colorer.Red(strings.ReplaceAll(err.Error(), "\n", " ; ")))
 		return argweave.OS_EXIT_OPTIONS_IN_ERROR
 	}
 
@@ -154,7 +154,7 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 
 	if err != nil {
 		// One line per log, whereas joined errors are separated by line breaks
-		logger.Errorf("Stopping daemon due to configuration errors : %s", colorer.Red(strings.ReplaceAll(err.Error(), "\n", " ; ")))
+		logger.Criticalf("Stopping daemon due to configuration errors : %s", colorer.Red(strings.ReplaceAll(err.Error(), "\n", " ; ")))
 		return argweave.OS_EXIT_OPTIONS_IN_ERROR
 	}
 
@@ -179,7 +179,7 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 	}
 
 	if err := NewDaemon(conf, platformRunner{}).Run(ctx); err != nil {
-		logger.Errorf("Daemon stopped (per `ExitIfAnyPortIsAlreadyUsed` configuration), %s", colorer.Red(err.Error()))
+		logger.Criticalf("Daemon stopped (per `ExitIfAnyPortIsAlreadyUsed` configuration), %s", colorer.Red(err.Error()))
 		return argweave.OS_EXIT_INTERNAL_ERROR
 	}
 	return argweave.OS_EXIT_OK

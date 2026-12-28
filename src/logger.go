@@ -68,18 +68,25 @@ func (l *Logger) SetLogLevel(level slog.Level) {
 	l.handler.level.Set(level)
 }
 
-func (l *Logger) Debugf(format string, args ...any) { l.logf(slog.LevelDebug, format, args...) }
+func (l *Logger) Debugf(format string, args ...any) { l.logf(slog.LevelDebug, false, format, args...) }
 
-func (l *Logger) Infof(format string, args ...any) { l.logf(slog.LevelInfo, format, args...) }
+func (l *Logger) Infof(format string, args ...any) { l.logf(slog.LevelInfo, false, format, args...) }
 
-func (l *Logger) Warningf(format string, args ...any) { l.logf(slog.LevelWarn, format, args...) }
+func (l *Logger) Warningf(format string, args ...any) { l.logf(slog.LevelWarn, false, format, args...) }
 
-func (l *Logger) Errorf(format string, args ...any) { l.logf(slog.LevelError, format, args...) }
+func (l *Logger) Errorf(format string, args ...any) { l.logf(slog.LevelError, false, format, args...) }
 
-// logf has to be called directly by the exported methods, as the number of skipped stack frames is fixed
-func (l *Logger) logf(level slog.Level, format string, args ...any) {
+// Criticalf logs an error whatever the log level is, even OFF : to be used when the program is about to stop because of it.
+// It does not end the process by itself
+func (l *Logger) Criticalf(format string, args ...any) {
+	l.logf(slog.LevelError, true, format, args...)
+}
+
+// logf has to be called directly by the exported methods, as the number of skipped stack frames is fixed.
+// force ignores the log level
+func (l *Logger) logf(level slog.Level, force bool, format string, args ...any) {
 	ctx := context.Background()
-	if !l.handler.Enabled(ctx, level) {
+	if !force && !l.handler.Enabled(ctx, level) {
 		return
 	}
 

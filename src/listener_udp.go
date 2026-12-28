@@ -75,7 +75,7 @@ func matchAddress(receivedAddress net.HardwareAddr) bool {
 
 func extractMacAddress(rlen int, buf [1024]byte) (net.HardwareAddr, error) {
 	var r = ""
-	// TODO check whole magic packet structure (FF FF FF FF FF FF <MAC>*6)
+	// TODO check whole magic packet structure (FF FF FF FF FF FF <MAC>*6) (to be challended/discussed)
 	if rlen >= 12 {
 		var sep = ""
 		for i := 6; i < 12; i++ {

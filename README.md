@@ -133,7 +133,7 @@ curl http://myusername:mypassword@<IP>:<HTTP PORT>/sleep
 
 Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis (by adding a `?format=JSON` to the request, one would retrieve a JSON result). JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
 
-**LogLevel** defines the log level to use. Available values are NONE|OFF, DEBUG, INFO, WARN|WARNING, ERROR. Logs are just written to the stderr/stdout outputs.
+**LogLevel** defines the log level to use. Available values are NONE|OFF, DEBUG, INFO, WARN|WARNING, ERROR. Logs are just written to the stderr output. An error that prevents the daemon from starting, or that stops it, is always written, even with `OFF`.
 
 **BroadcastIP** defines the broadcast IP used by the /wol service. By default the IP used is 192.168.255.255 (local network range).
 
