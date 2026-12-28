@@ -7,6 +7,9 @@ import (
 	winio "github.com/Microsoft/go-winio"
 )
 
+// Used when an external command is configured without any command line
+const fallbackCommandWindows = "C:\\Windows\\System32\\rundll32.exe powrprof.dll,SetSuspendState 0,1,1"
+
 func (conf *Configuration) RegisterDefaultCommand() {
 	defaultSleepCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_SLEEP, CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: true}
 	defaultHibernateCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_HIBERNATE, CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: false}
@@ -19,40 +22,26 @@ func RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename {
 	return possibleConfigurationFileNames
 }
 
-func ExecuteCommand(Command CommandConfiguration) {
-	switch Command.CommandType {
+func ExecuteCommand(command CommandConfiguration) error {
+	switch command.CommandType {
 	case COMMAND_TYPE_INTERNAL_DLL:
-		logger.Infof("Executing operation [" + Command.Operation + "], type[" + Command.CommandType + "]")
-		switch Command.Operation {
+		logger.Infof("Executing operation [%s], type [%s]", command.Operation, command.CommandType)
+		switch command.Operation {
 		case DEFAULT_COMMAND_SLEEP:
-			sleepDLLImplementation(0)
+			return sleepDLLImplementation(0)
 		case DEFAULT_COMMAND_HIBERNATE:
-			sleepDLLImplementation(1)
+			return sleepDLLImplementation(1)
 		case DEFAULT_COMMAND_SHUTDOWN:
-			shutdownDLLImplementation()
+			return shutdownDLLImplementation()
 		}
+		return fmt.Errorf("unknown operation [%s] for type [%s]", command.Operation, command.CommandType)
 	case COMMAND_TYPE_EXTERNAL:
-		logger.Infof("Executing operation [" + Command.Operation + "], type [" + Command.CommandType + "], command [" + Command.Command + "]")
-		sleepCommandLineImplementation(Command.Command)
-	default:
-		logger.Infof("Unknown command type [" + Command.CommandType + "]")
+		return executeExternalCommand(command, fallbackCommandWindows)
 	}
+	return fmt.Errorf("unknown command type [%s]", command.CommandType)
 }
 
-func sleepCommandLineImplementation(cmd string) {
-	if cmd == "" {
-		cmd = "C:\\Windows\\System32\\rundll32.exe powrprof.dll,SetSuspendState 0,1,1"
-	}
-	logger.Infof("Sleep implementation [windows], sleep command is [%s]", cmd)
-	_, output, err := Execute(cmd)
-	if err != nil {
-		logger.Errorf("Can't execute command [%s], output is : %s, error is : %v", cmd, output, err)
-	} else {
-		logger.Infof("Command correctly executed")
-	}
-}
-
-func sleepDLLImplementation(state int) {
+func sleepDLLImplementation(state int) error {
 	var mod = syscall.NewLazyDLL("Powrprof.dll")
 	var proc = mod.NewProc("SetSuspendState")
 
@@ -65,10 +54,9 @@ func sleepDLLImplementation(state int) {
 
 	// The result is a BOOLEAN (= only one byte, the other ones are undefined), 0 = failure
 	if byte(ret) == 0 {
-		logger.Errorf("Can't execute command : %v", dllError("SetSuspendState", lastErr))
-	} else {
-		logger.Infof("Command correctly executed")
+		return dllError("SetSuspendState", lastErr)
 	}
+	return nil
 }
 
 // dllError describes a failed DLL call. lastErr is the last error returned by Call(), which is never nil, even if windows gave no reason
@@ -79,9 +67,9 @@ func dllError(function string, lastErr error) error {
 	return fmt.Errorf("%s failed, without any reason given by windows", function)
 }
 
-func shutdownDLLImplementation() {
+func shutdownDLLImplementation() error {
 	// SeShutdownPrivilege
-	err := winio.RunWithPrivilege("SeShutdownPrivilege", func() error {
+	return winio.RunWithPrivilege("SeShutdownPrivilege", func() error {
 		var mod = syscall.NewLazyDLL("Advapi32.dll")
 		var proc = mod.NewProc("InitiateSystemShutdownW")
 
@@ -104,9 +92,4 @@ func shutdownDLLImplementation() {
 		}
 		return nil
 	})
-	if err != nil {
-		logger.Errorf("Can't execute command : %v", err)
-	} else {
-		logger.Infof("Command correctly executed")
-	}
 }

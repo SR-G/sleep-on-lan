@@ -1,6 +1,9 @@
 package main
 
-import "os/user"
+import "fmt"
+
+// Used when an external command is configured without any command line
+const fallbackCommandLinux = "pm-suspend"
 
 func (conf *Configuration) RegisterDefaultCommand() {
 	defaultCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_SLEEP, CommandType: COMMAND_TYPE_EXTERNAL, IsDefault: true, Command: "systemctl suspend"}
@@ -14,29 +17,9 @@ func RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename {
 	return possibleConfigurationFileNames
 }
 
-func ExecuteCommand(Command CommandConfiguration) {
-	if Command.CommandType == COMMAND_TYPE_EXTERNAL {
-		usernameAsString := "UNDEFINED"
-		user, _ := user.Current()
-		if user != nil {
-			usernameAsString = user.Name + "(" + user.Uid + ")"
-		}
-		logger.Infof("Executing operation [" + Command.Operation + "], type [" + Command.CommandType + "], command [" + Command.Command + "], current user [" + usernameAsString + "]")
-		sleepCommandLineImplementation(Command.Command)
-	} else {
-		logger.Infof("Unknown command type [" + Command.CommandType + "]")
+func ExecuteCommand(command CommandConfiguration) error {
+	if command.CommandType != COMMAND_TYPE_EXTERNAL {
+		return fmt.Errorf("unknown command type [%s]", command.CommandType)
 	}
-}
-
-func sleepCommandLineImplementation(cmd string) {
-	if cmd == "" {
-		cmd = "pm-suspend"
-	}
-	logger.Infof("Sleep implementation [linux], sleep command is [" + cmd + "]")
-	_, output, err := Execute(cmd)
-	if err != nil {
-		logger.Errorf("Can't execute command [%s], output is : %s, error is : %v", cmd, output, err)
-	} else {
-		logger.Infof("Command correctly executed")
-	}
+	return executeExternalCommand(command, fallbackCommandLinux)
 }

@@ -1,6 +1,6 @@
 package main
 
-import "os/user"
+import "fmt"
 
 // Absolute path, in order to not depend on the PATH of the service
 const sleepCommandDarwin = "/usr/bin/pmset sleepnow"
@@ -17,28 +17,9 @@ func RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename {
 	return possibleConfigurationFileNames
 }
 
-func ExecuteCommand(Command CommandConfiguration) {
-	if Command.CommandType == COMMAND_TYPE_EXTERNAL {
-		usernameAsString := "UNDEFINED"
-		if user, _ := user.Current(); user != nil {
-			usernameAsString = user.Username + "(" + user.Uid + ")"
-		}
-		logger.Infof("Executing operation [%s], type [%s], command [%s], current user [%s]", Command.Operation, Command.CommandType, Command.Command, usernameAsString)
-		sleepCommandLineImplementation(Command.Command)
-	} else {
-		logger.Infof("Unknown command type [%s]", Command.CommandType)
+func ExecuteCommand(command CommandConfiguration) error {
+	if command.CommandType != COMMAND_TYPE_EXTERNAL {
+		return fmt.Errorf("unknown command type [%s]", command.CommandType)
 	}
-}
-
-func sleepCommandLineImplementation(cmd string) {
-	if cmd == "" {
-		cmd = sleepCommandDarwin
-	}
-	logger.Infof("Sleep implementation [darwin], sleep command is [%s]", cmd)
-	_, output, err := Execute(cmd)
-	if err != nil {
-		logger.Errorf("Can't execute command [%s], output is : %s, error is : %v", cmd, output, err)
-	} else {
-		logger.Infof("Command correctly executed")
-	}
+	return executeExternalCommand(command, sleepCommandDarwin)
 }

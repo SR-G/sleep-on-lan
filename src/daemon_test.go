@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,15 +18,17 @@ import (
 type fakeRunner struct {
 	started chan string
 	release chan struct{}
+	err     error // returned by Run
 }
 
 func newFakeRunner() *fakeRunner {
 	return &fakeRunner{started: make(chan string, 10), release: make(chan struct{})}
 }
 
-func (r *fakeRunner) Run(command CommandConfiguration) {
+func (r *fakeRunner) Run(command CommandConfiguration) error {
 	r.started <- command.Command
 	<-r.release
+	return r.err
 }
 
 func (r *fakeRunner) waitStarted(t *testing.T, want string) {
@@ -102,6 +107,50 @@ func TestTriggerDelayAndDuplicates(t *testing.T) {
 			t.Errorf("got %d executions, want 2", len(runner.started))
 		}
 	})
+}
+
+func TestCommandResultIsLogged(t *testing.T) {
+	// Commands started by other tests may still be ending, hence the lock, and hence no check on what must not be logged
+	var output bytes.Buffer
+	setWriter := func(writer io.Writer) io.Writer {
+		logger.handler.mutex.Lock()
+		defer logger.handler.mutex.Unlock()
+		previous := logger.handler.writer
+		logger.handler.writer = writer
+		return previous
+	}
+
+	for _, test := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"success", nil, "Command correctly executed"},
+		{"failure", errors.New("refused by the system"), "refused by the system"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				output.Reset()
+				previous := setWriter(&output)
+				defer setWriter(previous)
+				runner := newFakeRunner()
+				runner.err = test.err
+				close(runner.release)
+				d := NewDaemon(testConfiguration(), runner)
+
+				d.Trigger(t.Context(), "halt")
+				synctest.Wait()
+				setWriter(previous)
+				if !strings.Contains(output.String(), test.want) {
+					t.Errorf("got %q, want %q in it", output.String(), test.want)
+				}
+				if !d.Trigger(t.Context(), "halt") {
+					t.Error("trigger rejected whereas the previous command has ended")
+				}
+				synctest.Wait()
+			})
+		})
+	}
 }
 
 func TestPendingCommandIsDroppedOnStop(t *testing.T) {

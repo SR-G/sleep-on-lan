@@ -10,13 +10,13 @@ import (
 
 // Runner executes a command (platform code, replaced by a fake in tests)
 type Runner interface {
-	Run(command CommandConfiguration)
+	Run(command CommandConfiguration) error
 }
 
 // platformRunner is the real Runner, relying on the ExecuteCommand of the current operating system
 type platformRunner struct{}
 
-func (platformRunner) Run(command CommandConfiguration) { ExecuteCommand(command) }
+func (platformRunner) Run(command CommandConfiguration) error { return ExecuteCommand(command) }
 
 // Daemon owns the listeners and the execution of the commands. The configuration must not be changed once the daemon is running
 type Daemon struct {
@@ -132,7 +132,11 @@ func (d *Daemon) start(ctx context.Context, idx int, delay time.Duration) bool {
 			logger.Infof("Operation [%s] not executed, as the daemon is stopping", colorer.Yellow(command.Operation))
 			return
 		}
-		d.runner.Run(command)
+		if err := d.runner.Run(command); err != nil {
+			logger.Errorf("Can't execute command for operation [%s] : %v", colorer.Red(command.Operation), err)
+		} else {
+			logger.Infof("Command correctly executed")
+		}
 	}()
 	return true
 }

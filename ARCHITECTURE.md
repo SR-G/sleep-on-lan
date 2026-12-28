@@ -20,7 +20,7 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 | `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |
 | `sleeper_linux.go`, `sleeper_windows.go`, `sleeper_darwin.go` | Platform contract (below) |
 | `utils_network.go` | Interfaces, magic packet encoding and sending |
-| `utils_system.go` | `Execute`: runs an external command |
+| `utils_system.go` | `executeExternalCommand`, shared by all platforms, and `Execute`: run an external command |
 
 ## Startup
 
@@ -39,7 +39,7 @@ Files are selected by Go's `_<goos>.go` filename suffix. Each platform must defi
 | --- | --- |
 | `(*Configuration) RegisterDefaultCommand()` | Set `conf.Commands` when the user configured none |
 | `RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename` | System-wide configuration paths |
-| `ExecuteCommand(CommandConfiguration)` | Run a command according to its type |
+| `ExecuteCommand(CommandConfiguration) error` | Run a command according to its type. The result is only logged by `start` (`daemon.go`) |
 
 | | Default commands | Types supported |
 | --- | --- | --- |
