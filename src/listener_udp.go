@@ -1,72 +1,60 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
 	"strings"
-	"sync/atomic"
-	"time"
 )
 
 type MagicPacket []byte
 
-// Shared by all UDP listeners and by the delayed actions they start
-var isActionInProgress atomic.Bool
-
-func ListenUDP(port int) {
-	logger.Infof("Now listening UDP packets on port [" + colorer.Green(strconv.Itoa(port)) + "]")
-	var buf [1024]byte
+func (d *Daemon) listenUDP(ctx context.Context, port int) error {
 	addr, err := net.ResolveUDPAddr("udp", ":"+strconv.Itoa(port))
 	if err != nil {
-		logger.Errorf("Error while resolving local address : %v", err)
+		return err
 	}
-	sock, err := net.ListenUDP("udp", addr)
+	conn, err := net.ListenUDP("udp", addr)
 	if err != nil {
-		if configuration.ExitIfAnyPortIsAlreadyUsed {
-			logger.Errorf("Error while starting listening (will exit, per configuration) : %s", colorer.Red(err.Error()))
-			exit <- true
-			return
-		} else {
-			logger.Errorf("Error while starting listening (program will however continue) : %s", colorer.Red(err.Error()))
-		}
-	} else {
-		for {
-			rlen, remote, err := sock.ReadFromUDP(buf[:])
-			if err != nil {
-				logger.Errorf("Error while reading: %v", err.Error())
-				continue
-			}
-			extractedMacAddress, err := extractMacAddress(rlen, buf)
-			if err != nil {
-				logger.Errorf("Error while extracting MAC address: %v", err.Error())
-				continue
-			}
-			logger.Infof("Received a MAC address from IP [" + colorer.Green(remote.String()) + "], extracted mac [" + colorer.Green(extractedMacAddress.String()) + "]")
-			if matchAddress(extractedMacAddress) {
-				logger.Infof("(reversed) received MAC address matches a local address")
-				if configuration.AvoidDualUDPSending.Active {
-					// Specific behavior : let's try to avoid dual UDP sending
-					if isActionInProgress.CompareAndSwap(false, true) {
-						logger.Infof("Extra small delay before going to sleep (to avoid dual UDP sending), during [" + colorer.Green(configuration.AvoidDualUDPSending.Delay) + "]")
-						go doActionWithDelay()
-					} else {
-						logger.Infof("Another command is already awaiting, rejecting this one due to dual UDP sending avoidance being activated")
-					}
-				} else {
-					// Regular behavior, let's just execute command
-					doAction()
-				}
-			}
-		}
+		return err
 	}
+	logger.Infof("Now listening UDP packets on port [" + colorer.Green(strconv.Itoa(port)) + "]")
+	return d.serveUDP(ctx, conn, matchAddress)
 }
 
-func doActionWithDelay() {
-	time.Sleep(configuration.AvoidDualUDPSending.Delay.Duration)
-	// Released before the execution : only packets received during the delay are discarded
-	isActionInProgress.Store(false)
-	doAction()
+// serveUDP reads packets until ctx is cancelled, and closes conn. Commands are executed in the background, in order to never delay the next read
+func (d *Daemon) serveUDP(ctx context.Context, conn *net.UDPConn, isLocal func(net.HardwareAddr) bool) error {
+	defer conn.Close()
+	// Closing the socket is what unblocks the pending read
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+
+	var buf [1024]byte
+	for {
+		rlen, remote, err := conn.ReadFromUDP(buf[:])
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if errors.Is(err, net.ErrClosed) {
+				return err
+			}
+			logger.Errorf("Error while reading: %v", err)
+			continue
+		}
+		extractedMacAddress, err := extractMacAddress(rlen, buf)
+		if err != nil {
+			logger.Errorf("Error while extracting MAC address: %v", err)
+			continue
+		}
+		logger.Infof("Received a MAC address from IP [" + colorer.Green(remote.String()) + "], extracted mac [" + colorer.Green(extractedMacAddress.String()) + "]")
+		if isLocal(extractedMacAddress) {
+			logger.Infof("(reversed) received MAC address matches a local address")
+			d.TriggerDefault(ctx)
+		}
+	}
 }
 
 func matchAddress(receivedAddress net.HardwareAddr) bool {
@@ -106,14 +94,4 @@ func leftPad2Len(s string, padStr string, overallLen int) string {
 	padCountInt := 1 + ((overallLen - len(padStr)) / len(padStr))
 	var retStr = strings.Repeat(padStr, padCountInt) + s
 	return retStr[(len(retStr) - overallLen):]
-}
-
-func doAction() {
-	for idx := range configuration.Commands {
-		Command := configuration.Commands[idx]
-		if Command.IsDefault {
-			ExecuteCommand(Command)
-			break
-		}
-	}
 }

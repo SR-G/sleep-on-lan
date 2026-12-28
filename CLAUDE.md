@@ -20,10 +20,10 @@ Run from `src/`:
 go build -o /tmp/sol .                      # local build
 for os in linux windows darwin; do GOOS=$os go vet . ; done   # every platform, not only yours
 gofmt -l .                                  # must print nothing
-go test .                                   # never starts the daemon
+go test .                                   # never executes a real command
 ```
 
-Unit tests (`go test .`) only cover the command line. Keep argument parsing out of `init()`: it would reject the flags `go test` passes. CI covers macOS only (`.github/workflows/macos.yml`). To check behaviour, use the `sol-verify` skill.
+Unit tests (`go test .`) must never reach platform code: give `NewDaemon` a fake `Runner`. Keep argument parsing out of `init()`: it would reject the flags `go test` passes. CI covers macOS only (`.github/workflows/macos.yml`). To check behaviour, use the `sol-verify` skill.
 
 ## Safety
 
@@ -32,6 +32,7 @@ Unit tests (`go test .`) only cover the command line. Keep argument parsing out 
 ## Conventions
 
 - Platform code lives only in `sleeper_<goos>.go`. Shared files must compile on every target.
+- No new global state: configuration and runtime state belong to `Daemon`. Listeners return errors, only `main` chooses the exit code.
 - Log with `logger.Infof` and friends, wrapping values in `colorer.Green/Red/Yellow`. Existing calls concatenate strings; prefer format verbs in new code, since a `%` in a concatenated value corrupts the line.
 - JSON decoding uses `DisallowUnknownFields`. Adding a configuration field is safe; renaming or removing one stops existing users' daemons at startup.
 - Document user-visible changes in `README.md`, in the same commit.

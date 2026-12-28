@@ -119,7 +119,7 @@ Default output from REST command is `XML` but may be switched from a configurati
 
 **BroadcastIP** defines the broadcast IP used by the /wol service. By default the IP used is 192.168.255.255 (local network range).
 
-**ExitIfAnyPortIsAlreadyUsed** if `true`, the daemon will stop if any port can't be started, whereas if `false` (which is the default), it will continue to start (you may be willing the daemon to be running even if one listener is not startable).
+**ExitIfAnyPortIsAlreadyUsed** if `true`, the daemon will stop if any port can't be started, whereas if `false` (which is the default), it will continue to start (you may be willing the daemon to be running even if one listener is not startable). When stopped for that reason, the exit code is `1` (whereas it is `0` after `/quit`, `Ctrl+C` or a `SIGTERM`).
 
 **AvoidDualUDPSending** to activate one internal mechanizm allowing a small delay before executing commands. This may allow dual UDP sent by some clients to be discarded, instead of being executed twice. False by default. Delay (if feature is enabled) is 100ms by default (can be overriden to something like "1s", ...)
 
@@ -132,6 +132,8 @@ Default output from REST command is `XML` but may be switched from a configurati
   }
 }
 </pre>
+
+Even when `AvoidDualUDPSending` is not active, a command is never executed twice at the same time : while it is waiting for its delay or still running, any other request for the same command (through UDP or HTTP) is ignored. Through HTTP, the result is then `false` instead of `true`.
 
 **Commands** defines the available commands.
 

@@ -72,6 +72,9 @@ type RestOperationResult struct {
 	Result    bool     `xml:"successful"`
 }
 
+// Time left to the ongoing requests when the daemon stops
+const HTTP_SHUTDOWN_TIMEOUT = 2 * time.Second
+
 const (
 	HOST_STATE_ONLINE  = "online"
 	HOST_STATE_OFFLINE = "offline"
@@ -122,12 +125,12 @@ func findOperationConflicts(commands []CommandConfiguration) []string {
 // requires defined interface ...
 // }
 
-func renderResult(c *echo.Context, status int, result interface{}) error {
+func (d *Daemon) renderResult(c *echo.Context, status int, result interface{}) error {
 	// c.Response().Header().Set(echo.HeaderContentType, echo.MIMEApplicationXMLCharsetUTF8) // echo.MIMETextXMLCharsetUTF8)
 
 	// Proper formatting per what is expected in the query
 	format := c.QueryParam("format")
-	if strings.EqualFold(configuration.HTTPOutput, "JSON") || strings.EqualFold(format, "JSON") {
+	if strings.EqualFold(d.conf.HTTPOutput, "JSON") || strings.EqualFold(format, "JSON") {
 		c.Response().Header().Set(echo.HeaderContentType, echo.MIMEApplicationJSONCharsetUTF8)
 		return c.JSONPretty(status, result, "  ")
 	} else {
@@ -169,12 +172,8 @@ func pingIp(ip string) *RestStateResult {
 	return result
 }
 
-func ExecuteActionWithDelay(availableCommand CommandConfiguration) {
-	time.Sleep(configuration.DelayBeforeCommands.Delay.Duration)
-	ExecuteCommand(availableCommand)
-}
-
-func ListenHTTP(port int) {
+// newHTTPHandler registers all routes. ctx is the one of the daemon (and not of a request), quit stops the daemon
+func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	// externalIp, _ := ExternalIP()
 	// baseExternalUrl := "http://" + externalIp + ":" + strconv.Itoa(port)
 	// logger.Infof("Now listening HTTP on port [" + strconv.Itoa(port) + "], urls will be : ")
@@ -193,12 +192,9 @@ func ListenHTTP(port int) {
 	// e.Static("/", "public")
 	// e.Use(middleware.Gzip())
 
-	if configuration.Auth.isEmpty() {
-		logger.Infof("HTTP starting on port [" + colorer.Green(strconv.Itoa(port)) + "], without auth")
-	} else {
-		logger.Infof("HTTP starting on port [" + colorer.Green(strconv.Itoa(port)) + "], with auth activated : login [" + configuration.Auth.Login + "], password [" + strings.Repeat("*", len(configuration.Auth.Password)) + "]")
+	if !d.conf.Auth.isEmpty() {
 		e.Use(middleware.BasicAuth(func(c *echo.Context, username, password string) (bool, error) {
-			if username == configuration.Auth.Login && password == configuration.Auth.Password {
+			if username == d.conf.Auth.Login && password == d.conf.Auth.Password {
 				return true, nil
 			}
 			return false, nil
@@ -227,48 +223,32 @@ func ListenHTTP(port int) {
 		for _, ip := range ips {
 			result.Hosts.Hosts = append(result.Hosts.Hosts, RestResultHost{Ip: ip, MacAddress: interfaces[ip], ReversedMacAddress: ReverseMacAddress(interfaces[ip])})
 		}
-		for _, listenerConfiguration := range configuration.listenersConfiguration {
+		for _, listenerConfiguration := range d.conf.listenersConfiguration {
 			result.Listeners.Listeners = append(result.Listeners.Listeners, RestResultListenerConfiguration{Type: listenerConfiguration.nature, Port: listenerConfiguration.port, Active: listenerConfiguration.active})
 		}
 
-		for _, commandConfiguration := range configuration.Commands {
+		for _, commandConfiguration := range d.conf.Commands {
 			result.Commands.Commands = append(result.Commands.Commands, RestResultCommandConfiguration{Type: commandConfiguration.CommandType, Operation: commandConfiguration.Operation, Command: commandConfiguration.Command, IsDefault: commandConfiguration.IsDefault})
 		}
 
-		return renderResult(c, http.StatusOK, result)
+		return d.renderResult(c, http.StatusOK, result)
 	})
 
-	for _, conflict := range findOperationConflicts(configuration.Commands) {
+	for _, conflict := range findOperationConflicts(d.conf.Commands) {
 		logger.Warningf("%s", conflict)
 	}
 
 	// N.B.: sleep operation is now registred through commands below
-	for _, command := range configuration.Commands {
+	for _, command := range d.conf.Commands {
 		dumpRoute(command.Operation)
 		e.GET("/"+command.Operation, func(c *echo.Context) error {
 			// Not from the URL : an operation may itself contain a "/"
 			operation := command.Operation
 			result := &RestOperationResult{
 				Operation: operation,
-				Result:    true,
+				Result:    d.Trigger(ctx, operation),
 			}
-			for idx := range configuration.Commands {
-				availableCommand := configuration.Commands[idx]
-				if availableCommand.Operation == operation {
-
-					if configuration.DelayBeforeCommands.Active {
-						logger.Infof("Executing [" + colorer.Green(operation) + "] with preliminary delay of [" + colorer.Green(configuration.DelayBeforeCommands.Delay) + "]")
-						// we still need "go" in order to not be blocking here...
-						go ExecuteActionWithDelay(availableCommand)
-					} else {
-						logger.Infof("Executing [" + colorer.Green(operation) + "]")
-						go ExecuteCommand(availableCommand)
-					}
-
-					break
-				}
-			}
-			return renderResult(c, http.StatusOK, result)
+			return d.renderResult(c, http.StatusOK, result)
 		})
 	}
 
@@ -278,9 +258,10 @@ func ListenHTTP(port int) {
 			Operation: "quit",
 			Result:    true,
 		}
-		defer ExitDaemon("quit command triggered")
-		return renderResult(c, http.StatusOK, result)
-
+		logger.Infof("Quit command triggered")
+		// The response is still sent, as the HTTP server waits for the ongoing requests
+		defer quit()
+		return d.renderResult(c, http.StatusOK, result)
 	})
 
 	dumpRoute(ROUTE_STATE_LOCAL_ONLINE)
@@ -294,14 +275,14 @@ func ListenHTTP(port int) {
 			Host:  "localhost",
 			State: HOST_STATE_ONLINE,
 		}
-		return renderResult(c, http.StatusOK, result)
+		return d.renderResult(c, http.StatusOK, result)
 	})
 
 	dumpRoute(ROUTE_STATE_IP)
 	e.GET("/"+ROUTE_STATE_IP, func(c *echo.Context) error {
 		ip := c.Param("ip")
 		result := pingIp(ip)
-		return renderResult(c, http.StatusOK, result)
+		return d.renderResult(c, http.StatusOK, result)
 	})
 
 	/*
@@ -326,20 +307,28 @@ func ListenHTTP(port int) {
 		if err != nil {
 			logger.Errorf("Error while sending magic packet to MAC address [%s] : %v", mac, err)
 		} else {
-			magicPacket.Wake(configuration.BroadcastIP)
+			magicPacket.Wake(d.conf.BroadcastIP)
 		}
-		return renderResult(c, http.StatusOK, result)
+		return d.renderResult(c, http.StatusOK, result)
 	})
 
-	// localIp := "0.0.0.0"
-	// Not e.Start() : it intercepts SIGINT / SIGTERM to only stop the HTTP server, the daemon would then survive those signals
-	server := echo.StartConfig{Address: ":" + strconv.Itoa(port), HideBanner: true, HidePort: true}
-	if err := server.Start(context.Background(), e); err != nil {
-		if configuration.ExitIfAnyPortIsAlreadyUsed {
-			logger.Errorf("Unable to start HTTP listener on port [" + strconv.Itoa(port) + "] (program will be stopped, per configuration) : " + err.Error())
-			defer ExitDaemon("port already taken")
-		} else {
-			logger.Errorf("Unable to start HTTP listener on port [" + strconv.Itoa(port) + "] (program will be continue) : " + err.Error())
-		}
+	return e
+}
+
+func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int) error {
+	if d.conf.Auth.isEmpty() {
+		logger.Infof("HTTP starting on port [" + colorer.Green(strconv.Itoa(port)) + "], without auth")
+	} else {
+		logger.Infof("HTTP starting on port [" + colorer.Green(strconv.Itoa(port)) + "], with auth activated : login [" + d.conf.Auth.Login + "], password [" + strings.Repeat("*", len(d.conf.Auth.Password)) + "]")
 	}
+
+	// Not e.Start() : it handles SIGINT / SIGTERM by itself, whereas this is up to main()
+	server := echo.StartConfig{
+		Address:         ":" + strconv.Itoa(port),
+		HideBanner:      true,
+		HidePort:        true,
+		GracefulTimeout: HTTP_SHUTDOWN_TIMEOUT,
+		OnShutdownError: func(err error) { logger.Warningf("Some HTTP requests were interrupted : %v", err) },
+	}
+	return server.Start(ctx, d.newHTTPHandler(ctx, quit))
 }

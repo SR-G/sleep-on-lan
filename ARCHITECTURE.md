@@ -3,16 +3,17 @@
 One process and one flat Go package. Listeners receive a trigger, a command is chosen from the configuration, and platform code executes it.
 
 ```
-UDP packet --> listener_udp.go  -- reversed MAC is local? --> default command --+
-                                                                                +--> ExecuteCommand (sleeper_<goos>.go)
-HTTP GET ----> listener_http.go -- /<operation> ------------> named command ----+
+UDP packet --> listener_udp.go  -- reversed MAC is local? --> TriggerDefault --+
+                                                                               +--> start (daemon.go) --> Runner --> ExecuteCommand (sleeper_<goos>.go)
+HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 ```
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `sol.go` | Configuration file lookup, startup, `exit` channel. |
+| `sol.go` | Configuration file lookup, startup, signals, exit code |
+| `daemon.go` | `Daemon`: starts and stops the listeners, triggers the commands (lookup, delay, duplicate protection) |
 | `command_line.go` | Flags, `generate-configuration`, help and version, parsed with argweave from `main()`. |
 | `configuration.go` | JSON model, defaults, validation |
 | `listener_udp.go` | UDP loop, MAC extraction and matching |
@@ -25,7 +26,10 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> named command ----
 
 1. The first existing file wins: `--config`, then the platform paths (Linux and macOS: `/etc/sol.json`, `/etc/sleep-on-lan.json`), then `sol.json` beside the binary. With none, defaults apply. A missing `--config` file is not an error; lookup simply continues.
 2. `InitDefaultConfiguration`, `Load`, `RefineLogger`, `Parse`. `Parse` adds the platform's default commands when none are configured.
-3. Each listener runs in its own goroutine. `main` blocks on `exit`, fed by `/quit` or, if `ExitIfAnyPortIsAlreadyUsed` is set, by a listener that cannot start.
+3. `main` creates a context cancelled by SIGINT or SIGTERM, and calls `Daemon.Run`, which runs each listener in its own goroutine.
+4. `Run` returns once the context is cancelled or `/quit` is called (exit code 0), or, if `ExitIfAnyPortIsAlreadyUsed` is set, when a listener fails (exit code 1). It first closes the UDP sockets and leaves 2 seconds to the ongoing HTTP requests. Commands still waiting for their delay are dropped; running ones are neither interrupted nor awaited.
+
+Only `main` ends the process: listeners return their errors. The configuration belongs to `Daemon` and does not change once it runs. The only remaining globals are `logger`, `colorer` and `Version`. Tests replace `Runner`, the only path to platform code.
 
 ## Platform contract
 
@@ -52,8 +56,10 @@ Any other target fails to compile on exactly these three symbols.
 - **UDP matching is loose.** Bytes 6 to 11 are read, reversed and compared with local MACs. Neither the `FF` header nor the 16 repetitions are checked, so any packet of 12 bytes or more with the right bytes triggers the command.
 - **Only interfaces that have an IP address count**, because `LocalNetworkMap` is keyed by address.
 - **UDP runs only the default command**; HTTP reaches all of them.
-- **Repeated packets repeat the command** unless `AvoidDualUDPSending` is active. Many senders emit several packets, a recurring source of "goes back to sleep after waking" reports (#22, #59).
-- `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps.
+- **A command never runs twice at the same time.** While it is waiting for its delay or running, other triggers for it are dropped, whether they come from UDP or HTTP (which then answers `successful: false`). Different commands do not block each other. A command that never ends can therefore not be triggered again.
+- **Commands never block the UDP loop**, so packets do not pile up in the socket while one runs.
+- **A packet read after the command has ended still triggers it again.** Many senders emit several packets, a recurring source of "goes back to sleep after waking" reports (#22, #59). `AvoidDualUDPSending` widens the protected window by its delay.
+- `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps; `AvoidDualUDPSending` applies to UDP only.
 - `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work.
 - HTTP listens on all interfaces, has no authentication by default, and uses GET for actions, `/quit` included.
 
@@ -64,4 +70,3 @@ Found by reading and, where marked, reproduced on Linux on 2026-12-27. None is f
 | Defect | Where | Reproduced |
 | --- | --- | --- |
 | `/wol/:mac` reports success for an invalid MAC; send errors are dropped too | `listener_http.go` | yes (invalid MAC) |
-| `generate-configuration` on Windows omits default commands: the global is set, not the receiver | `sleeper_windows.go`, `RegisterDefaultCommand` | no |
