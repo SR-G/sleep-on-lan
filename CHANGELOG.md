@@ -33,6 +33,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - Operations containing a sub-`/` can be triggered through HTTP.
 - `generate-configuration` includes the default commands on Windows.
 - The HTTP password is no longer written in clear text in the `DEBUG` logs.
+- On Windows, a sleep, hibernate or shutdown refused by the system is now logged as an error, with its reason.
 
 ### Under the hood
 

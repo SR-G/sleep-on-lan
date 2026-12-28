@@ -178,15 +178,6 @@ func pingIp(ip string) *RestStateResult {
 
 // newHTTPHandler registers all routes. ctx is the one of the daemon (and not of a request), quit stops the daemon
 func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
-	// externalIp, _ := ExternalIP()
-	// baseExternalUrl := "http://" + externalIp + ":" + strconv.Itoa(port)
-	// logger.Infof("Now listening HTTP on port [" + strconv.Itoa(port) + "], urls will be : ")
-	/*
-		for key, value := range routes {
-						logger.Infof(" - " + baseExternalUrl + key)
-								}
-	*/
-
 	e := echo.New()
 
 	// Has to be done before routing (= Pre, not Use), in order to have /sleep/ handled like /sleep

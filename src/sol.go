@@ -35,7 +35,7 @@ func init() {
 }
 
 // Sub-command : generate JSON blank configuration (init)
-func executeCommandGenerateConfiguration(options CommandLineOptions) {
+func executeCommandGenerateConfiguration(options CommandLineOptions) int {
 	// Prepare new default configuration and associated bytes
 	c := Configuration{}
 	c.InitDefaultConfiguration()
@@ -60,7 +60,7 @@ func executeCommandGenerateConfiguration(options CommandLineOptions) {
 				file, err := os.OpenFile(options.ConfigurationFileName, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0666)
 				if err != nil {
 					logger.Errorf("Can't write file [%s] : %v", colorer.Red(options.ConfigurationFileName), err)
-					return
+					return argweave.OS_EXIT_INTERNAL_ERROR
 				}
 				defer file.Close()
 
@@ -68,12 +68,15 @@ func executeCommandGenerateConfiguration(options CommandLineOptions) {
 				bytesWritten, err := file.Write(b)
 				if err != nil {
 					logger.Errorf("Can't write JSON content into [%s] : %v", colorer.Red(options.ConfigurationFileName), err)
+					return argweave.OS_EXIT_INTERNAL_ERROR
 				} else {
 					logger.Debugf("Bytes written : " + strconv.Itoa(bytesWritten))
 				}
 			}
 		}
 	}
+
+	return argweave.OS_EXIT_OK
 }
 
 type PossibleConfigurationFilename struct {
@@ -81,15 +84,20 @@ type PossibleConfigurationFilename struct {
 	Comment string
 }
 
-func determineConfigurationFileName(options CommandLineOptions) string {
+func determineConfigurationFileName(options CommandLineOptions) (string, error) {
 	var fullConfigurationFileName string
 	dir, _ := filepath.Abs(filepath.Dir(os.Args[0]))
 
 	// List of all possibilities for configuration : first found one will be taken in account
 	var possibleConfigurationFileNames []PossibleConfigurationFilename
 	if options.ConfigurationFileName != "" {
-		logger.Infof("Configuration filename provided through --config parameter [" + colorer.Green(options.ConfigurationFileName) + "]")
-		possibleConfigurationFileNames = append(possibleConfigurationFileNames, PossibleConfigurationFilename{options.ConfigurationFileName, "configuration filename provided through --config parameter"})
+		if _, err := os.Stat(options.ConfigurationFileName); err == nil {
+			logger.Infof("Configuration filename provided through --config parameter [" + colorer.Green(options.ConfigurationFileName) + "]")
+			possibleConfigurationFileNames = append(possibleConfigurationFileNames, PossibleConfigurationFilename{options.ConfigurationFileName, "configuration filename provided through --config parameter"})
+		} else {
+			logger.Errorf("Configuration filename provided through --config parameter [" + colorer.Red(options.ConfigurationFileName) + "] not found on disk")
+			return "", err
+		}
 	}
 	possibleConfigurationFileNames = append(possibleConfigurationFileNames, RegisterPossibleConfigurationFileNames()...)
 	possibleConfigurationFileNames = append(possibleConfigurationFileNames, PossibleConfigurationFilename{dir + string(os.PathSeparator) + configurationFileName, "configuration file stored alongisde SleepOnLan binary"}) // alongside binary
@@ -105,10 +113,10 @@ func determineConfigurationFileName(options CommandLineOptions) string {
 	}
 
 	if fullConfigurationFileName == "" {
-		logger.Infof("No configuration file found on disk, will use default values")
+		logger.Infof("No valid configuration file found on disk, will use default values")
 	}
 
-	return fullConfigurationFileName
+	return fullConfigurationFileName, nil
 }
 
 // loadConfiguration also applies the configured log level, and logs the problems that don't prevent the daemon from starting.
@@ -130,7 +138,14 @@ func loadConfiguration(fileName string) (Configuration, error) {
 
 func startDaemon(ctx context.Context, options CommandLineOptions) int {
 	// Check which configuration file to use (either from --config, either sol.json file alongside the binary, either default values)
-	conf, err := loadConfiguration(determineConfigurationFileName(options))
+	fullConfigurationFileName, err := determineConfigurationFileName(options)
+	if err != nil {
+		// One line per log, whereas joined errors are separated by line breaks
+		logger.Errorf("Stopping daemon due to configuration errors : %s", colorer.Red(strings.ReplaceAll(err.Error(), "\n", " ; ")))
+		return argweave.OS_EXIT_OPTIONS_IN_ERROR
+	}
+
+	conf, err := loadConfiguration(fullConfigurationFileName)
 
 	// Yes this has to be done a second time, to override what may have been defined in JSON configuration
 	if options.Verbose {
@@ -183,8 +198,7 @@ func main() {
 
 	// Handling subcommands, if any
 	if options.Action == COMMAND_GENERATE_CONFIGURATION {
-		executeCommandGenerateConfiguration(options)
-		os.Exit(argweave.OS_EXIT_OK)
+		os.Exit(executeCommandGenerateConfiguration(options))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

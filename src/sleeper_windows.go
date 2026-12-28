@@ -58,12 +58,25 @@ func sleepDLLImplementation(state int) {
 
 	// DLL API : public static extern bool SetSuspendState(bool hiberate, bool forceCritical, bool disableWakeEvent);
 	// ex. : uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Done Title"))),
-	ret, _, _ := proc.Call(
+	ret, _, lastErr := proc.Call(
 		uintptr(state), // hibernate
 		uintptr(0),     // forceCritical
 		uintptr(0))     // disableWakeEvent
 
-	logger.Infof("Command executed, result code [" + fmt.Sprint(ret) + "]")
+	// The result is a BOOLEAN (= only one byte, the other ones are undefined), 0 = failure
+	if byte(ret) == 0 {
+		logger.Errorf("Can't execute command : %v", dllError("SetSuspendState", lastErr))
+	} else {
+		logger.Infof("Command correctly executed")
+	}
+}
+
+// dllError describes a failed DLL call. lastErr is the last error returned by Call(), which is never nil, even if windows gave no reason
+func dllError(function string, lastErr error) error {
+	if errno, ok := lastErr.(syscall.Errno); ok && errno != 0 {
+		return fmt.Errorf("%s failed : %w (error code %d)", function, errno, uint32(errno))
+	}
+	return fmt.Errorf("%s failed, without any reason given by windows", function)
 }
 
 func shutdownDLLImplementation() {
@@ -78,18 +91,22 @@ func shutdownDLLImplementation() {
 		// var a [1]byte
 		// a[0] = byte(0)
 		// addrPtr := unsafe.Pointer(&a)
-		ret, _, _ := proc.Call(
+		ret, _, lastErr := proc.Call(
 			uintptr(0), // lpMachineName
 			uintptr(0), // lpMessage
 			uintptr(0), // dwTimeout
 			uintptr(1), // bForceAppsClosed
 			uintptr(0)) // bRebootAfterShutdown
 
-		// ret 0 = false, ret 1 = true = success
-		logger.Infof("Command executed, result code [" + fmt.Sprint(ret) + "]")
+		// The result is a BOOL (= 32 bits), 0 = failure
+		if uint32(ret) == 0 {
+			return dllError("InitiateSystemShutdownW", lastErr)
+		}
 		return nil
 	})
 	if err != nil {
 		logger.Errorf("Can't execute command : %v", err)
+	} else {
+		logger.Infof("Command correctly executed")
 	}
 }
