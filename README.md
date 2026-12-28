@@ -321,22 +321,23 @@ sudo rm /Library/LaunchDaemons/sleep-on-lan.plist
 
 ### Available commands
 
-Just launch `sol help` : 
+Just launch `sol help` (or `sol --help`) : 
 
 ```
-Sleep-On-LAN - Daemon allowing to send a linux, windows or macOS computer to sleep
+sleep-on-lan 1.1.0-RELEASE
+Daemon allowing to send a linux, windows or macOS computer to sleep
 
-  Usage:
-    Sleep-On-LAN [generate-configuration]
+USAGE:
+    sleep-on-lan [OPTIONS] [COMMAND]
 
-  Subcommands: 
-    generate-configuration   Generate a default configuration JSON file
+ARGS:
+    [COMMAND]  Optional command (generate-configuration : generate a default configuration JSON file) [values: generate-configuration]
 
-  Flags: 
-       --version   Displays the program version string.
-    -h --help      Displays help with available flag, subcommand, and positional value parameters.
-    -c --config    Configuration file to use (optional, default is 'sol.json' next to the binary)
-    -v --verbose   Force DEBUG log level (will override what may be defined in JSON configuration)
+OPTIONS:
+    -c, --config <FILE>  Configuration file to use (optional, default is 'sol.json' next to the binary)
+    -v, --verbose        Force DEBUG log level (will override what may be defined in JSON configuration)
+    -h, --help           Print help information
+    -V, --version        Print version information
 ```
 
 ### Generate a default configuration
@@ -460,12 +461,13 @@ docker run --rm --name "golang" -it -v $(pwd):/src/ -w /src/ registry.tensin.org
 
 - Update release version in makefile (`VERSION` and `VERSION_LABEL`, the only place where it is defined)
 - Commit everything & create new tag
+
 ```bash
-git add .
-git commit -m"Prepare 1.1.0 RELEASE"
-git push origin master
-git tag 1.1.0-RELEASE 
-git push origin 1.1.0-RELEASE 
+VERSION="1.1.0-RELEASE "
+git checkout master
+git pull --ff-only origin master
+git tag -a v${VERSION} -m "Release v${VERSION}$"
+git push origin v${VERSION}
 ```
 - Build from a clean checkout : `--version` displays the git commit and its date (not the compilation date), and flags uncommitted changes. Binaries built without the makefile report `dev` as version
 - Create distribution `export GOPATH=~/go/ ; make distribution` and upload the ZIP generated under `bin/*.zip` on GitHub
@@ -479,6 +481,6 @@ git push origin 1.1.0-RELEASE
   - [x] Echo v4 to Echo v5
     - [x] Allow endpoints with or without trailing slashes
 - [ ] Fully replace colored logging witgh slog features, maybe [tint](https://github.com/lmittmann/tint)
-- [ ] Replace flaggy with argweave
+- [x] Replace flaggy with [argweave](https://github.com/SR-G/argweave)
 - [ ] Implement IPv6
 - [ ] Expose endpoints for sleep-on-lan-companion

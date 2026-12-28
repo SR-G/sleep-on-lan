@@ -29,6 +29,7 @@ jobs:
         working-directory: src
         run: |
           go vet .
+          go test .
           go build -o "$RUNNER_TEMP/sol" .
       - name: Smoke test (does not sleep the machine)
         run: .github/scripts/smoke-test.sh "$RUNNER_TEMP/sol"

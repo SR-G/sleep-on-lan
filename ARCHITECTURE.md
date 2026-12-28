@@ -12,7 +12,8 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> named command ----
 
 | File | Role |
 | --- | --- |
-| `sol.go` | Flags, configuration file lookup, startup, `exit` channel. Flags are parsed in `init()`. |
+| `sol.go` | Configuration file lookup, startup, `exit` channel. |
+| `command_line.go` | Flags, `generate-configuration`, help and version, parsed with argweave from `main()`. |
 | `configuration.go` | JSON model, defaults, validation |
 | `listener_udp.go` | UDP loop, MAC extraction and matching |
 | `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |

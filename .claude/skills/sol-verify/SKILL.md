@@ -13,6 +13,7 @@ From `src/`, for every platform that has a `sleeper_<goos>.go`:
 
 ```bash
 gofmt -l .
+go test .
 for os in linux windows darwin; do echo "$os"; GOOS=$os go vet . ; done
 ```
 

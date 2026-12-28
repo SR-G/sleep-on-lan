@@ -20,9 +20,10 @@ Run from `src/`:
 go build -o /tmp/sol .                      # local build
 for os in linux windows darwin; do GOOS=$os go vet . ; done   # every platform, not only yours
 gofmt -l .                                  # must print nothing
+go test .                                   # never starts the daemon
 ```
 
-There are no unit tests: flags are parsed in `init()`, which rejects the flags `go test` passes. CI covers macOS only (`.github/workflows/macos.yml`). To check behaviour, use the `sol-verify` skill.
+Unit tests (`go test .`) only cover the command line. Keep argument parsing out of `init()`: it would reject the flags `go test` passes. CI covers macOS only (`.github/workflows/macos.yml`). To check behaviour, use the `sol-verify` skill.
 
 ## Safety
 

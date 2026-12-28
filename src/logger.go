@@ -16,7 +16,8 @@ import (
 // LevelOff is above every level in use : nothing is logged
 const LevelOff = slog.LevelError + 4
 
-// LineHandler is a slog handler writing plain text lines ("date LEVEL  file:line message").
+// LineHandler is a slog handler writing plain text lines ("date LEVEL   file:line message").
+// The level is padded to the longest one (WARNING), so that what follows is always aligned.
 // The slog TextHandler can't be used, as it would escape the colors found in the messages.
 // Attributes and groups are ignored, everything is expected to be in the message.
 type LineHandler struct {
@@ -43,7 +44,7 @@ func (h *LineHandler) Handle(_ context.Context, record slog.Record) error {
 
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-	_, err := fmt.Fprintf(h.writer, "%s %s  %s:%d %s\n", record.Time.Local().Format("2006-01-02 15:04:05"), level, file, line, record.Message)
+	_, err := fmt.Fprintf(h.writer, "%s %-7s %s:%d %s\n", record.Time.Local().Format("2006-01-02 15:04:05"), level, file, line, record.Message)
 	return err
 }
 

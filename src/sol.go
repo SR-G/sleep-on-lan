@@ -10,16 +10,13 @@ import (
 	"strings"
 
 	"github.com/SR-G/sul"
-	"github.com/integrii/flaggy"
 	"github.com/labstack/gommon/color"
 	"github.com/mattn/go-colorable"
 )
 
 var configuration = Configuration{}
 var configurationFileName = "sol.json"
-var configurationFileNameFromCommandLine string
-var verbose bool
-var subCommandGenerateConfiguration *flaggy.Subcommand
+var commandLineOptions CommandLineOptions
 var exit chan bool
 var colorer *color.Color
 
@@ -36,21 +33,6 @@ func ExitDaemon(s string) {
 }
 
 func init() {
-	// Init flag reader
-	flaggy.String(&configurationFileNameFromCommandLine, "c", "config", "Configuration file to use (optional, default is 'sol.json' next to the binary)")
-	flaggy.Bool(&verbose, "v", "verbose", "Force DEBUG log level (will override what may be defined in JSON configuration)")
-
-	flaggy.SetName("Sleep-On-LAN")
-	flaggy.SetDescription("Daemon allowing to send a linux, windows or macOS computer to sleep")
-	flaggy.DefaultParser.ShowHelpOnUnexpected = true
-	flaggy.SetVersion(Version.String())
-
-	subCommandGenerateConfiguration = flaggy.NewSubcommand("generate-configuration")
-	subCommandGenerateConfiguration.Description = "Generate a default configuration JSON file"
-	flaggy.AttachSubcommand(subCommandGenerateConfiguration, 1)
-
-	flaggy.Parse()
-
 	// Colors : logs are written on stderr, so they are only colored if stderr is a real console
 	// (color.New() checks stdout, and SetOutput() only disables the colors, hence the Enable() before)
 	colorer = color.New()
@@ -73,20 +55,20 @@ func executeCommandGenerateConfiguration() {
 		logger.Errorf("Can't create JSON content for default content : %v", err)
 	} else {
 		// Check which configuration file to use (either from --config, either sol.json file alongside the binary, either default values)
-		if configurationFileNameFromCommandLine == "" {
+		if commandLineOptions.ConfigurationFileName == "" {
 			// Write bytes on console (default behavior when -c is not used), on stdout and not stderr, hence the dedicated color.New()
 			fmt.Println("Example of possible default configuration (to be stored alongside sol binary in a filename like [" + color.New().Green("sol.json") + "])")
 			fmt.Print(string(b))
 		} else {
 			// Write bytes on disk (if possible)
-			if _, err := os.Stat(configurationFileNameFromCommandLine); err == nil {
-				logger.Errorf("Can't generate default JSON configuration info [" + colorer.Red(configurationFileNameFromCommandLine) + "] : file already exist")
+			if _, err := os.Stat(commandLineOptions.ConfigurationFileName); err == nil {
+				logger.Errorf("Can't generate default JSON configuration info [" + colorer.Red(commandLineOptions.ConfigurationFileName) + "] : file already exist")
 			} else {
-				logger.Infof("Writing default JSON configuration into [" + colorer.Green(configurationFileNameFromCommandLine) + "]")
+				logger.Infof("Writing default JSON configuration into [" + colorer.Green(commandLineOptions.ConfigurationFileName) + "]")
 
-				file, err := os.OpenFile(configurationFileNameFromCommandLine, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0666)
+				file, err := os.OpenFile(commandLineOptions.ConfigurationFileName, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0666)
 				if err != nil {
-					logger.Errorf("Can't write file [%s] : %v", colorer.Red(configurationFileNameFromCommandLine), err)
+					logger.Errorf("Can't write file [%s] : %v", colorer.Red(commandLineOptions.ConfigurationFileName), err)
 					return
 				}
 				defer file.Close()
@@ -94,7 +76,7 @@ func executeCommandGenerateConfiguration() {
 				// Create blank configuration (with default values) and write bytes to file
 				bytesWritten, err := file.Write(b)
 				if err != nil {
-					logger.Errorf("Can't write JSON content into [%s] : %v", colorer.Red(configurationFileNameFromCommandLine), err)
+					logger.Errorf("Can't write JSON content into [%s] : %v", colorer.Red(commandLineOptions.ConfigurationFileName), err)
 				} else {
 					logger.Infof("Bytes written : " + strconv.Itoa(bytesWritten))
 				}
@@ -114,9 +96,9 @@ func determineConfigurationFileName() string {
 
 	// List of all possibilities for configuration : first found one will be taken in account
 	var possibleConfigurationFileNames []PossibleConfigurationFilename
-	if configurationFileNameFromCommandLine != "" {
-		logger.Infof("Configuration filename provided through --config parameter [" + colorer.Green(configurationFileNameFromCommandLine) + "]")
-		possibleConfigurationFileNames = append(possibleConfigurationFileNames, PossibleConfigurationFilename{configurationFileNameFromCommandLine, "configuration filename provided through --config parameter"})
+	if commandLineOptions.ConfigurationFileName != "" {
+		logger.Infof("Configuration filename provided through --config parameter [" + colorer.Green(commandLineOptions.ConfigurationFileName) + "]")
+		possibleConfigurationFileNames = append(possibleConfigurationFileNames, PossibleConfigurationFilename{commandLineOptions.ConfigurationFileName, "configuration filename provided through --config parameter"})
 	}
 	possibleConfigurationFileNames = append(possibleConfigurationFileNames, RegisterPossibleConfigurationFileNames()...)
 	possibleConfigurationFileNames = append(possibleConfigurationFileNames, PossibleConfigurationFilename{dir + string(os.PathSeparator) + configurationFileName, "configuration file stored alongisde SleepOnLan binary"}) // alongside binary
@@ -160,7 +142,7 @@ func startDaemon() {
 	}
 
 	// Yes this has to be done a second time, to override what may have been defined in JSON configuration
-	if verbose {
+	if commandLineOptions.Verbose {
 		logger.SetLogLevel(slog.LevelDebug)
 	}
 
@@ -203,13 +185,17 @@ func startDaemon() {
 }
 
 func main() {
+	if exitCode, done := parseCommandLine(os.Args[1:], &commandLineOptions, os.Stdout, os.Stderr); done {
+		os.Exit(exitCode)
+	}
+
 	// Pre-init logger (if --verbose is activated)
-	if verbose {
+	if commandLineOptions.Verbose {
 		logger.SetLogLevel(slog.LevelDebug)
 	}
 
 	// Handling subcommands, if any
-	if subCommandGenerateConfiguration.Used {
+	if commandLineOptions.Action == COMMAND_GENERATE_CONFIGURATION {
 		executeCommandGenerateConfiguration()
 	} else {
 		startDaemon()
