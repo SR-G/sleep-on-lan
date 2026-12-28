@@ -3,17 +3,16 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/SR-G/sul"
 	"github.com/integrii/flaggy"
 	"github.com/labstack/gommon/color"
-
-	"github.com/juju/loggo"
+	"github.com/mattn/go-colorable"
 )
 
 var configuration = Configuration{}
@@ -23,7 +22,6 @@ var verbose bool
 var subCommandGenerateConfiguration *flaggy.Subcommand
 var exit chan bool
 var colorer *color.Color
-var logger = loggo.GetLogger("")
 
 // Version number and label are injected in the sul package from the Makefile ("dev" otherwise), commit and timestamp come from the VCS information embedded by the go toolchain
 var Version = sul.NewVersion("sleep-on-lan")
@@ -37,19 +35,7 @@ func ExitDaemon(s string) {
 	exit <- true
 }
 
-func LocalLoggoFormatter(entry loggo.Entry) string {
-	ts := entry.Timestamp.In(time.Local).Format("2006-01-02 15:04:05")
-	// Just get the basename from the filename
-	filename := filepath.Base(entry.Filename)
-	return fmt.Sprintf("%s %s %s %s:%d %s", ts, entry.Level, entry.Module, filename, entry.Line, entry.Message)
-}
-
 func init() {
-
-	// Preinit loggers with default value (will be later overridden per configuration, if needed)
-	logger.SetLogLevel(loggo.INFO)
-	loggo.ReplaceDefaultWriter(loggo.NewSimpleWriter(os.Stderr, LocalLoggoFormatter))
-
 	// Init flag reader
 	flaggy.String(&configurationFileNameFromCommandLine, "c", "config", "Configuration file to use (optional, default is 'sol.json' next to the binary)")
 	flaggy.Bool(&verbose, "v", "verbose", "Force DEBUG log level (will override what may be defined in JSON configuration)")
@@ -65,8 +51,11 @@ func init() {
 
 	flaggy.Parse()
 
-	// Colors ...
+	// Colors : logs are written on stderr, so they are only colored if stderr is a real console
+	// (color.New() checks stdout, and SetOutput() only disables the colors, hence the Enable() before)
 	colorer = color.New()
+	colorer.Enable()
+	colorer.SetOutput(colorable.NewColorableStderr())
 
 	// Init channel allowing to exit when listeners can't be started
 	exit = make(chan bool)
@@ -85,8 +74,8 @@ func executeCommandGenerateConfiguration() {
 	} else {
 		// Check which configuration file to use (either from --config, either sol.json file alongside the binary, either default values)
 		if configurationFileNameFromCommandLine == "" {
-			// Write bytes on console (default behavior when -c is not used)
-			fmt.Println("Example of possible default configuration (to be stored alongside sol binary in a filename like [" + colorer.Green("sol.json") + "])")
+			// Write bytes on console (default behavior when -c is not used), on stdout and not stderr, hence the dedicated color.New()
+			fmt.Println("Example of possible default configuration (to be stored alongside sol binary in a filename like [" + color.New().Green("sol.json") + "])")
 			fmt.Print(string(b))
 		} else {
 			// Write bytes on disk (if possible)
@@ -171,7 +160,7 @@ func startDaemon() {
 
 	// Yes this has to be done a second time, to override what may have been defined in JSON configuration
 	if verbose {
-		logger.SetLogLevel(loggo.DEBUG)
+		logger.SetLogLevel(slog.LevelDebug)
 	}
 
 	if !configurationOk {
@@ -189,9 +178,9 @@ func startDaemon() {
 		logger.Infof("Available commands are : ")
 		for _, command := range configuration.Commands {
 			if command.Command == "" {
-				logger.Infof(" - operation [" + color.Green(command.Operation) + "], default [" + color.Green(strconv.FormatBool(command.IsDefault)) + "], type [" + color.Green(command.CommandType) + "]")
+				logger.Infof(" - operation [" + colorer.Green(command.Operation) + "], default [" + colorer.Green(strconv.FormatBool(command.IsDefault)) + "], type [" + colorer.Green(command.CommandType) + "]")
 			} else {
-				logger.Infof(" - operation [" + color.Green(command.Operation) + "], command [" + color.Green(command.Command) + "], default [" + color.Green(strconv.FormatBool(command.IsDefault)) + "], type [" + color.Green(command.CommandType) + "]")
+				logger.Infof(" - operation [" + colorer.Green(command.Operation) + "], command [" + colorer.Green(command.Command) + "], default [" + colorer.Green(strconv.FormatBool(command.IsDefault)) + "], type [" + colorer.Green(command.CommandType) + "]")
 			}
 		}
 
@@ -215,7 +204,7 @@ func startDaemon() {
 func main() {
 	// Pre-init logger (if --verbose is activated)
 	if verbose {
-		logger.SetLogLevel(loggo.DEBUG)
+		logger.SetLogLevel(slog.LevelDebug)
 	}
 
 	// Handling subcommands, if any

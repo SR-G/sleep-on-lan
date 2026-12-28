@@ -3,11 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
-
-	"github.com/juju/loggo"
 )
 
 type Configuration struct {
@@ -89,15 +88,15 @@ func (conf *Configuration) RefineLogger() error {
 	// Gestion logs
 	switch conf.LogLevel {
 	case "NONE", "OFF":
-		logger.SetLogLevel(loggo.CRITICAL)
+		logger.SetLogLevel(LevelOff)
 	case "DEBUG":
-		logger.SetLogLevel(loggo.DEBUG)
+		logger.SetLogLevel(slog.LevelDebug)
 	case "INFO":
-		logger.SetLogLevel(loggo.INFO)
+		logger.SetLogLevel(slog.LevelInfo)
 	case "WARN", "WARNING":
-		logger.SetLogLevel(loggo.WARNING)
+		logger.SetLogLevel(slog.LevelWarn)
 	case "ERROR":
-		logger.SetLogLevel(loggo.ERROR)
+		logger.SetLogLevel(slog.LevelError)
 	default:
 		logger.Errorf("unrecognized log level[" + colorer.Red(conf.LogLevel) + "], allowed are NONE or OFF, DEBUG, INFO, WARN or WARNING, ERROR")
 		return errors.New("unknown log level")

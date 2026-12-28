@@ -470,3 +470,10 @@ git push origin 1.1.0-RELEASE
 - Build from a clean checkout : `--version` displays the git commit and its date (not the compilation date), and flags uncommitted changes. Binaries built without the makefile report `dev` as version
 - Create distribution `export GOPATH=~/go/ ; make distribution` and upload the ZIP generated under `bin/*.zip` on GitHub
 - Change Makefile (increase number, switch back to SNAPSHOT)
+
+
+### TODO
+
+- [ ] Fully replace colored logging witgh slog features, maybe [tint](https://github.com/lmittmann/tint)
+- [ ] Implement IPv6
+- [ ] Expose endpoints for sleep-on-lan-companion
