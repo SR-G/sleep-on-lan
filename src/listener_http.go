@@ -296,18 +296,18 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 
 	dumpRoute(ROUTE_WOL)
 	e.GET("/"+ROUTE_WOL, func(c *echo.Context) error {
-		result := &RestOperationResult{
-			Operation: "wol",
-			Result:    true,
-		}
-
 		mac := c.Param("mac")
 		logger.Infof("Now sending wol magic packet to MAC address [" + mac + "]")
 		magicPacket, err := EncodeMagicPacket(mac)
+		if err == nil {
+			err = magicPacket.Wake(d.conf.BroadcastIP)
+		}
 		if err != nil {
-			logger.Errorf("Error while sending magic packet to MAC address [%s] : %v", mac, err)
-		} else {
-			magicPacket.Wake(d.conf.BroadcastIP)
+			logger.Errorf("Error while sending magic packet to MAC address [%s] : %v", colorer.Red(mac), err)
+		}
+		result := &RestOperationResult{
+			Operation: "wol",
+			Result:    err == nil,
 		}
 		return d.renderResult(c, http.StatusOK, result)
 	})

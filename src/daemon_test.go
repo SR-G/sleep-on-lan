@@ -214,6 +214,32 @@ func TestHTTPRoutes(t *testing.T) {
 	}
 }
 
+func TestHTTPWakeOnLan(t *testing.T) {
+	tests := []struct {
+		name        string
+		mac         string
+		broadcastIP string
+		want        string
+	}{
+		{"sent", "01:02:03:04:05:06", "127.0.0.1", `"Result": true`},
+		{"invalid MAC", "invalid", "127.0.0.1", `"Result": false`},
+		{"misplaced separators", "0102:0304:05:0607", "127.0.0.1", `"Result": false`},
+		{"8 bytes MAC", "01:02:03:04:05:06:07:08", "127.0.0.1", `"Result": false`},
+		{"not sent", "01:02:03:04:05:06", "::1", `"Result": false`}, // IPv6 is not supported
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			conf := Configuration{HTTPOutput: "JSON", BroadcastIP: test.broadcastIP}
+			handler := NewDaemon(conf, newFakeRunner()).newHTTPHandler(t.Context(), func() {})
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/wol/"+test.mac, nil))
+			if body := recorder.Body.String(); recorder.Code != http.StatusOK || !strings.Contains(body, test.want) {
+				t.Errorf("got status %d, body %s, want %s", recorder.Code, body, test.want)
+			}
+		})
+	}
+}
+
 func TestRunWithPortAlreadyUsed(t *testing.T) {
 	used, err := net.ListenUDP("udp", nil)
 	if err != nil {

@@ -1,8 +1,8 @@
 package main
 
 import (
-	"encoding/hex"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 )
@@ -89,13 +89,13 @@ func GetInterfaceByHardwareAddress(mac string) (net.Interface, error) {
 // Use a MAC address to form a magic packet
 // macAddr form 12:34:56:78:9a:bc
 func EncodeMagicPacket(macAddr string) (MagicPacket, error) {
-	if len(macAddr) != (6*2 + 5) {
-		return nil, errors.New("Invalid MAC Address [" + macAddr + "]")
-	}
-
-	macBytes, err := hex.DecodeString(strings.Join(strings.Split(macAddr, ":"), ""))
+	macBytes, err := net.ParseMAC(macAddr)
 	if err != nil {
 		return nil, err
+	}
+	// ParseMAC also accepts longer addresses (EUI-64, InfiniBand)
+	if len(macBytes) != 6 {
+		return nil, fmt.Errorf("invalid MAC address [%s], 6 bytes are expected", macAddr)
 	}
 
 	b := []uint8{255, 255, 255, 255, 255, 255}
@@ -131,13 +131,9 @@ func (p MagicPacket) Wake(bcastAddr string) error {
 		return err
 	}
 
-	written, err := c.Write(p)
-	c.Close()
+	defer c.Close()
 
-	// Packet must be 102 bytes in length
-	if written != 102 {
-		return err
-	}
-
-	return nil
+	// A UDP packet is either fully written, or an error is returned
+	_, err = c.Write(p)
+	return err
 }

@@ -52,7 +52,8 @@ Any other target fails to compile on exactly these three symbols.
 ## Behaviour worth knowing
 
 - **Ports:** a listener with a missing or invalid port (outside 1 to 65535) uses `DEFAULT_PORT_UDP` (9) or `DEFAULT_PORT_HTTP` (8009).
-- **Routes are exact:** `/sleep/` with a trailing slash returns 404.
+- **Trailing slashes are ignored:** `/sleep/` is the same as `/sleep`.
+- **`/wol/:mac` only reports the sending:** `successful: true` means that the packet left, not that the host woke up. An invalid MAC or a send error gives `false`, still with status 200.
 - **UDP matching is loose.** Bytes 6 to 11 are read, reversed and compared with local MACs. Neither the `FF` header nor the 16 repetitions are checked, so any packet of 12 bytes or more with the right bytes triggers the command.
 - **Only interfaces that have an IP address count**, because `LocalNetworkMap` is keyed by address.
 - **UDP runs only the default command**; HTTP reaches all of them.
@@ -62,11 +63,3 @@ Any other target fails to compile on exactly these three symbols.
 - `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps; `AvoidDualUDPSending` applies to UDP only.
 - `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work.
 - HTTP listens on all interfaces, has no authentication by default, and uses GET for actions, `/quit` included.
-
-## Known defects
-
-Found by reading and, where marked, reproduced on Linux on 2026-12-27. None is fixed.
-
-| Defect | Where | Reproduced |
-| --- | --- | --- |
-| `/wol/:mac` reports success for an invalid MAC; send errors are dropped too | `listener_http.go` | yes (invalid MAC) |

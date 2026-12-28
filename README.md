@@ -42,6 +42,8 @@ http://127.0.0.1:8009/state/ip/:ip                   // will output the local st
 
 All endpoints work with or without a trailing slash (`/sleep` and `/sleep/` are the same).
 
+`/wol/<mac>` returns `true` once the magic packet is sent (which does not prove that the remote host woke up), and `false` if the MAC address is invalid or if the packet could not be sent : the reason is then in the logs. The HTTP status is `200` in both cases.
+
 `/state/ip/:ip` pings the remote host and returns one of these states :
 
 - `online` : the host answered
