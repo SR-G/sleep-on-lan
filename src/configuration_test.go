@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,12 +30,14 @@ func TestDurationFromJSON(t *testing.T) {
 	}{
 		{`{"Delay":"100ms"}`, 100 * time.Millisecond},
 		{`{"Delay":"2s"}`, 2 * time.Second},
-		{`{"Delay":""}`, 0},
-		{`{"Delay":"invalid"}`, 0},
-		{`{"Active":true}`, initial}, // default value is kept
+		{`{"Delay":"0s"}`, 0},
+		{`{"Delay":""}`, initial}, // default value is kept
+		{`{"Delay":"invalid"}`, initial},
+		{`{"Delay":"-1s"}`, initial},
+		{`{"Active":true}`, initial},
 	}
 	for _, test := range tests {
-		conf := DelayBeforeCommandsConfiguration{Delay: Duration{initial}}
+		conf := DelayBeforeCommandsConfiguration{Delay: Duration{Duration: initial}}
 		if err := json.Unmarshal([]byte(test.json), &conf); err != nil {
 			t.Errorf("%s: %v", test.json, err)
 		} else if conf.Delay.Duration != test.want {
@@ -44,7 +47,7 @@ func TestDurationFromJSON(t *testing.T) {
 }
 
 func TestDurationToJSON(t *testing.T) {
-	content, err := json.Marshal(DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{500 * time.Millisecond}})
+	content, err := json.Marshal(DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{Duration: 500 * time.Millisecond}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +152,31 @@ func TestValidateProblems(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestInvalidDelaysAreReported(t *testing.T) {
+	fileName := filepath.Join(t.TempDir(), "sol.json")
+	content := `{"AvoidDualUDPSending":{"Active":true,"Delay":""},"DelayBeforeCommands":{"Active":true,"Delay":"soon"}}`
+	if err := os.WriteFile(fileName, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	conf := &Configuration{}
+	conf.InitDefaultConfiguration()
+	if err := conf.Load(fileName); err != nil {
+		t.Fatal(err)
+	}
+	conf.ApplyDefaults()
+	problems, err := conf.Validate()
+	if err != nil {
+		t.Errorf("got error %v", err)
+	}
+	want := []string{
+		"invalid delay [] in [AvoidDualUDPSending], the default delay [100ms] is used instead",
+		"invalid delay [soon] in [DelayBeforeCommands], the default delay [500ms] is used instead",
+	}
+	if !slices.Equal(problems, want) {
+		t.Errorf("got %q, want %q", problems, want)
 	}
 }
 

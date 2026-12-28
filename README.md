@@ -151,6 +151,8 @@ Default output from REST command is `XML` but may be switched from a configurati
 }
 </pre>
 
+An invalid delay (including an empty or negative one) is replaced by the default one : an error is logged at startup but the daemon still starts. Use `0s` for no delay. This also applies to `DelayBeforeCommands`, whose default delay is 500ms.
+
 Even when `AvoidDualUDPSending` is not active, a command is never executed twice at the same time : while it is waiting for its delay or still running, any other request for the same command (through UDP or HTTP) is ignored. Through HTTP, the result is then `false` instead of `true`.
 
 **Commands** defines the available commands.

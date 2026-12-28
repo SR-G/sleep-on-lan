@@ -29,20 +29,32 @@ type Configuration struct {
 // Duration is a time.Duration written as a string ("100ms") in the JSON configuration
 type Duration struct {
 	time.Duration
+	invalid *string // rejected value, nil if there is none. Reported by Validate
 }
 
 func (d Duration) MarshalText() ([]byte, error) {
 	return []byte(d.String()), nil
 }
 
-// UnmarshalText never fails, as an invalid delay must not prevent the daemon from starting
+// UnmarshalText never fails, as an invalid delay must not prevent the daemon from starting :
+// the current (default) value is then kept, and the problem is reported by Validate
 func (d *Duration) UnmarshalText(text []byte) error {
-	delay, err := time.ParseDuration(string(text))
-	if err != nil {
-		logger.Warningf("Invalid delay [%s] in configuration, no delay will be applied", colorer.Yellow(string(text)))
+	value := string(text)
+	delay, err := time.ParseDuration(value)
+	if err != nil || delay < 0 {
+		d.invalid = &value
+		return nil
 	}
-	d.Duration = delay
+	*d = Duration{Duration: delay}
 	return nil
+}
+
+// problem describes the rejected value of the given configuration field, or is empty if there is none
+func (d Duration) problem(field string) string {
+	if d.invalid == nil {
+		return ""
+	}
+	return fmt.Sprintf("invalid delay [%s] in [%s], the default delay [%s] is used instead", *d.invalid, field, d)
 }
 
 type AvoidDualUDPSendingConfiguration struct {
@@ -88,8 +100,8 @@ func (conf *Configuration) InitDefaultConfiguration() {
 	conf.BroadcastIP = "192.168.255.255"
 	conf.HTTPOutput = "XML"
 	conf.ExitIfAnyPortIsAlreadyUsed = false
-	conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: false, Delay: Duration{100 * time.Millisecond}}
-	conf.DelayBeforeCommands = DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{500 * time.Millisecond}}
+	conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: false, Delay: Duration{Duration: 100 * time.Millisecond}}
+	conf.DelayBeforeCommands = DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{Duration: 500 * time.Millisecond}}
 	// default commands are registered by ApplyDefaults(), depending on the current operating system
 }
 
@@ -191,6 +203,15 @@ func (conf *Configuration) Validate() (problems []string, err error) {
 	}
 	if len(conf.listenersConfiguration) == 0 {
 		problems = append(problems, "no valid listener, nothing can trigger the commands")
+	}
+
+	for _, problem := range []string{
+		conf.AvoidDualUDPSending.Delay.problem("AvoidDualUDPSending"),
+		conf.DelayBeforeCommands.Delay.problem("DelayBeforeCommands"),
+	} {
+		if problem != "" {
+			problems = append(problems, problem)
+		}
 	}
 
 	// Operation names are only used by HTTP

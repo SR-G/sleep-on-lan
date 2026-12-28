@@ -69,7 +69,7 @@ func TestTriggerDelayAndDuplicates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := newFakeRunner()
 		conf := testConfiguration()
-		conf.DelayBeforeCommands = DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{time.Second}}
+		conf.DelayBeforeCommands = DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{Duration: time.Second}}
 		d := NewDaemon(conf, runner)
 
 		if !d.Trigger(t.Context(), "halt") {
@@ -108,7 +108,7 @@ func TestPendingCommandIsDroppedOnStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := newFakeRunner()
 		conf := testConfiguration()
-		conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: true, Delay: Duration{time.Second}}
+		conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: true, Delay: Duration{Duration: time.Second}}
 		d := NewDaemon(conf, runner)
 		ctx, cancel := context.WithCancel(t.Context())
 		d.TriggerDefault(ctx)
