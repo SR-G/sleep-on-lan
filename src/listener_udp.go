@@ -5,12 +5,14 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 type MagicPacket []byte
 
-var isActionInProgress bool = false
+// Shared by all UDP listeners and by the delayed actions they start
+var isActionInProgress atomic.Bool
 
 func ListenUDP(port int) {
 	logger.Infof("Now listening UDP packets on port [" + colorer.Green(strconv.Itoa(port)) + "]")
@@ -45,8 +47,7 @@ func ListenUDP(port int) {
 				logger.Infof("(reversed) received MAC address matches a local address")
 				if configuration.AvoidDualUDPSending.Active {
 					// Specific behavior : let's try to avoid dual UDP sending
-					if !isActionInProgress {
-						isActionInProgress = true
+					if isActionInProgress.CompareAndSwap(false, true) {
 						logger.Infof("Extra small delay before going to sleep (to avoid dual UDP sending), during [" + colorer.Green(configuration.AvoidDualUDPSending.Delay) + "]")
 						go doActionWithDelay()
 					} else {
@@ -64,6 +65,8 @@ func ListenUDP(port int) {
 func doActionWithDelay() {
 	delay, _ := time.ParseDuration(configuration.AvoidDualUDPSending.Delay)
 	time.Sleep(delay)
+	// Released before the execution : only packets received during the delay are discarded
+	isActionInProgress.Store(false)
 	doAction()
 }
 
@@ -110,7 +113,6 @@ func doAction() {
 	for idx := range configuration.Commands {
 		Command := configuration.Commands[idx]
 		if Command.IsDefault {
-			isActionInProgress = false
 			ExecuteCommand(Command)
 			break
 		}

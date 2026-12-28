@@ -63,8 +63,6 @@ Found by reading and, where marked, reproduced on Linux on 2026-12-27. None is f
 
 | Defect | Where | Reproduced |
 | --- | --- | --- |
-| JSON responses are sent as `text/plain`: the status is written before the header | `renderResult` | yes |
 | `/wol/:mac` reports success for an invalid MAC; send errors are dropped too | `listener_http.go` | yes (invalid MAC) |
 | `/state/ip/:ip` reports `offline` instead of `unknown` when the ping cannot start | `pingIp` | yes |
 | `generate-configuration` on Windows omits default commands: the global is set, not the receiver | `sleeper_windows.go`, `RegisterDefaultCommand` | no |
-| `isActionInProgress` is shared between goroutines without synchronisation | `listener_udp.go` | no |
