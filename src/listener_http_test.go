@@ -15,6 +15,8 @@ func TestFindOperationConflicts(t *testing.T) {
 		{"duplicate", []string{"sleep", "halt", "sleep"}, []string{"command [cmd2]"}},
 		{"built-in", []string{"quit", "sleep", "state/local", "state/local/online"}, []string{"command [cmd0]", "command [cmd2]", "command [cmd3]"}},
 		{"built-in twice", []string{"quit", "quit"}, []string{"built-in", "built-in"}},
+		{"wildcards", []string{":a", "a*"}, []string{"command [cmd0]", "command [cmd1]"}},
+		{"slashes", []string{"/a", "a/", "a b"}, []string{"command [cmd0]", "command [cmd1]"}},
 		{"empty", []string{"", "sleep"}, []string{"no operation name"}},
 	}
 	for _, test := range tests {

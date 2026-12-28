@@ -100,7 +100,7 @@ func dumpRoute(route string) {
 	logger.Infof("Registering route [" + colorer.Green("/"+route) + "]")
 }
 
-// findOperationConflicts describes the operations that can't be reached through HTTP, or that hide a built-in route
+// findOperationConflicts describes the operations that can't be reached through HTTP, that hide a built-in route, or that match unexpected URLs
 func findOperationConflicts(commands []CommandConfiguration) []string {
 	var conflicts []string
 	seen := make(map[string]bool)
@@ -108,13 +108,17 @@ func findOperationConflicts(commands []CommandConfiguration) []string {
 		operation := command.Operation
 		switch operation {
 		case ROUTE_QUIT, ROUTE_STATE_LOCAL, ROUTE_STATE_LOCAL_ONLINE, ROUTE_STATE_IP, ROUTE_WOL:
-			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] has the same name as a built-in route, command [%s] won't be available through HTTP", colorer.Yellow(operation), command.Command))
+			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] has the same name as a built-in route, command [%s] won't be available through HTTP", operation, command.Command))
 			continue
 		}
 		if seen[operation] {
-			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] is defined several times, command [%s] won't be available through HTTP (only the first one is)", colorer.Yellow(operation), command.Command))
+			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] is defined several times, command [%s] won't be available through HTTP (only the first one is)", operation, command.Command))
 		} else if operation == "" {
-			conflicts = append(conflicts, fmt.Sprintf("Command [%s] has no operation name, it will be executed by [/] instead of displaying the status page", colorer.Yellow(command.Command)))
+			conflicts = append(conflicts, fmt.Sprintf("Command [%s] has no operation name, it will be executed by [/] instead of displaying the status page", command.Command))
+		} else if strings.ContainsAny(operation, ":*") {
+			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] contains [:] or [*], which are wildcards : command [%s] may be executed by other URLs", operation, command.Command))
+		} else if strings.HasPrefix(operation, "/") || strings.HasSuffix(operation, "/") {
+			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] starts or ends with [/], command [%s] won't be available through HTTP under the expected URL", operation, command.Command))
 		}
 		seen[operation] = true
 	}
@@ -233,10 +237,6 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 
 		return d.renderResult(c, http.StatusOK, result)
 	})
-
-	for _, conflict := range findOperationConflicts(d.conf.Commands) {
-		logger.Warningf("%s", conflict)
-	}
 
 	// N.B.: sleep operation is now registred through commands below
 	for _, command := range d.conf.Commands {

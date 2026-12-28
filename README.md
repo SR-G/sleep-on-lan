@@ -92,6 +92,8 @@ Content of configuration is as follow (everything is optional / below is the who
 
 Several listeners may be defined (e.g., "UDP:7", "UDP:9", "HTTP:8009")
 
+A listener with an unknown type is ignored, and an invalid port (not between 1 and 65535) is replaced by the default one : in both cases, an error is logged at startup but the daemon still starts.
+
 If no configuration file is provided, UDP:9 and HTTP:8009 are assumed by default.
 
 The REST services are exposed on 0.0.0.0 and are thus accessibles from http://localhost:8009/, http://127.0.0.1:8009/, http://192.168.1.x:8009/ and so on.
@@ -142,9 +144,9 @@ By default, a sleep command is defined on all platforms (through `systemctl susp
 You may customize / override this behavior, or add new commands (that will then be available under `http://<IP>:<HTTP PORT>/<operation>` if a HTTP listener is defined), if needed.
 
 Each command has 4 attributes :
-- "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise a warning is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is)
+- "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise an error is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is). An error is also logged if the name is empty, contains `:` or `*` (these are wildcards : other URLs may then execute the command), or starts or ends with `/`
 - "Type" : the type of the operation, either "external" (by default, for remote execution) or "internal-dll" (on windows, to trigger a sleep  through a DLL API call)
-- "Default" : true or false. Default command will be executed when UDP magic packets are received. If only one command is defined, it will automatically be the default one
+- "Default" : true or false. Default command will be executed when UDP magic packets are received. If only one command is defined, it will automatically be the default one. With several commands, exactly one should be the default : otherwise an error is logged at startup, and UDP packets trigger the first default one (or nothing if there is none)
 - "Command" : for external commands, the exact command that has to be executed (see examples below). May have to contain full path on windows.
 
 Example 1 : only one (default) operation that will shutdown the system on windows. Through HTTP, the operation will be triggerable with `http://<IP>:<HTTP PORT>/halt`.

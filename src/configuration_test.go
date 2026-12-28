@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +62,109 @@ func TestLoadShippedConfigurations(t *testing.T) {
 		}
 		if conf.AvoidDualUDPSending.Delay.Duration != 100*time.Millisecond {
 			t.Errorf("%s: got delay %s, want 100ms", name, conf.AvoidDualUDPSending.Delay)
+		}
+		conf.ApplyDefaults()
+		if problems, err := conf.Validate(); len(problems) != 0 || err != nil {
+			t.Errorf("%s: got problems %q, error %v", name, problems, err)
+		}
+	}
+}
+
+func TestParseListener(t *testing.T) {
+	tests := []struct {
+		listener string
+		nature   string // empty if ignored
+		port     int
+		valid    bool
+	}{
+		{"UDP", LISTENER_UDP, DEFAULT_PORT_UDP, true},
+		{"UDP:", LISTENER_UDP, DEFAULT_PORT_UDP, true},
+		{"udp:7", LISTENER_UDP, 7, true},
+		{"HTTP", LISTENER_HTTP, DEFAULT_PORT_HTTP, true},
+		{"HTTP:65535", LISTENER_HTTP, 65535, true},
+		{"HTTP:65536", LISTENER_HTTP, DEFAULT_PORT_HTTP, false},
+		{"HTTP:0", LISTENER_HTTP, DEFAULT_PORT_HTTP, false},
+		{"HTTP:-1", LISTENER_HTTP, DEFAULT_PORT_HTTP, false},
+		{"HTTP:127.0.0.1:80", LISTENER_HTTP, DEFAULT_PORT_HTTP, false},
+		{"UDP:abc", LISTENER_UDP, DEFAULT_PORT_UDP, false},
+		{"TCP:9", "", 0, false},
+		{"", "", 0, false},
+	}
+	for _, test := range tests {
+		got, err := parseListener(test.listener)
+		want := ListenerConfiguration{active: test.nature != "", nature: test.nature, port: test.port}
+		if got != want || (err == nil) != test.valid {
+			t.Errorf("[%s]: got %+v (error %v), want %+v", test.listener, got, err, want)
+		}
+	}
+}
+
+func TestApplyDefaults(t *testing.T) {
+	conf := &Configuration{Listeners: []string{"UDP", "TCP:1", "HTTP:80"}}
+	conf.ApplyDefaults()
+	if len(conf.Commands) == 0 || len(conf.listenersConfiguration) != 2 {
+		t.Errorf("got commands %+v, listeners %+v", conf.Commands, conf.listenersConfiguration)
+	}
+
+	conf = &Configuration{Commands: []CommandConfiguration{{Operation: "halt"}}}
+	conf.ApplyDefaults()
+	want := CommandConfiguration{Operation: "halt", IsDefault: true, CommandType: COMMAND_TYPE_EXTERNAL}
+	if len(conf.Commands) != 1 || conf.Commands[0] != want {
+		t.Errorf("got %+v, want %+v", conf.Commands, want)
+	}
+}
+
+func TestValidateProblems(t *testing.T) {
+	command := func(operation string, isDefault bool) CommandConfiguration {
+		return CommandConfiguration{Operation: operation, IsDefault: isDefault}
+	}
+	tests := []struct {
+		name      string
+		listeners []string
+		commands  []CommandConfiguration
+		want      []string // expected content of each problem
+	}{
+		{"valid", []string{"UDP", "HTTP"}, []CommandConfiguration{command("a", true), command("b", false)}, nil},
+		{"no default", []string{"UDP"}, []CommandConfiguration{command("a", false), command("b", false)}, []string{"none of the [2]"}},
+		{"several defaults", []string{"UDP"}, []CommandConfiguration{command("a", true), command("b", true)}, []string{"[a, b]"}},
+		{"all listeners", []string{"TCP", "UDP:abc", "HTTP:0"}, nil, []string{"[TCP]", "[UDP:abc]", "[HTTP:0]"}},
+		{"no listener", nil, nil, []string{"no valid listener"}},
+		{"duplicate with HTTP", []string{"HTTP"}, []CommandConfiguration{command("a", true), command("a", false)}, []string{"several times"}},
+		{"duplicate without HTTP", []string{"UDP"}, []CommandConfiguration{command("a", true), command("a", false)}, nil},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			conf := &Configuration{Listeners: test.listeners, Commands: test.commands}
+			conf.ApplyDefaults()
+			problems, err := conf.Validate()
+			if err != nil {
+				t.Errorf("got error %v", err)
+			}
+			if len(problems) != len(test.want) {
+				t.Fatalf("got %q, want %q", problems, test.want)
+			}
+			for idx := range problems {
+				if !strings.Contains(problems[idx], test.want[idx]) {
+					t.Errorf("got %q, want it to contain %q", problems[idx], test.want[idx])
+				}
+			}
+		})
+	}
+}
+
+func TestLoadConfigurationReturnsAllErrors(t *testing.T) {
+	fileName := filepath.Join(t.TempDir(), "sol.json")
+	content := `{"LogLevel":"LOUD","Commands":[{"Operation":"a","Type":"bad1","Default":true},{"Operation":"b","Type":"bad2"}]}`
+	if err := os.WriteFile(fileName, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadConfiguration(fileName)
+	if err == nil {
+		t.Fatal("no error returned")
+	}
+	for _, want := range []string{"[LOUD]", "[bad1]", "[bad2]"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%s not found in %q", want, err)
 		}
 	}
 }

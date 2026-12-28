@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +23,7 @@ type Configuration struct {
 	AvoidDualUDPSending        AvoidDualUDPSendingConfiguration
 	DelayBeforeCommands        DelayBeforeCommandsConfiguration
 
-	listenersConfiguration []ListenerConfiguration // converted once parsed from Listeners (= internal representation, not an external configuration)
+	listenersConfiguration []ListenerConfiguration // converted from Listeners by ApplyDefaults (= internal representation, not an external configuration)
 }
 
 // Duration is a time.Duration written as a string ("100ms") in the JSON configuration
@@ -88,7 +90,7 @@ func (conf *Configuration) InitDefaultConfiguration() {
 	conf.ExitIfAnyPortIsAlreadyUsed = false
 	conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: false, Delay: Duration{100 * time.Millisecond}}
 	conf.DelayBeforeCommands = DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{500 * time.Millisecond}}
-	// default commands are registered on Parse() method, depending on the current operating system
+	// default commands are registered by ApplyDefaults(), depending on the current operating system
 }
 
 func (conf *Configuration) Load(configurationFileName string) error {
@@ -123,109 +125,116 @@ func (conf *Configuration) RefineLogger() error {
 	case "ERROR":
 		logger.SetLogLevel(slog.LevelError)
 	default:
-		logger.Errorf("unrecognized log level[" + colorer.Red(conf.LogLevel) + "], allowed are NONE or OFF, DEBUG, INFO, WARN or WARNING, ERROR")
-		return errors.New("unknown log level")
+		return fmt.Errorf("unknown log level [%s], allowed are NONE or OFF, DEBUG, INFO, WARN or WARNING, ERROR", conf.LogLevel)
 	}
 	return nil
 }
 
-func (conf *Configuration) Parse() error {
-	// Convert activated ports
+// parseListener converts "<type>[:<port>]". An unknown type gives an inactive listener.
+// A missing or invalid port is replaced by the default one, the error being only returned if it is invalid
+func parseListener(s string) (ListenerConfiguration, error) {
+	nature, port, _ := strings.Cut(s, ":")
+	var listener ListenerConfiguration
+	switch {
+	case strings.EqualFold(nature, LISTENER_UDP):
+		listener = ListenerConfiguration{active: true, nature: LISTENER_UDP, port: DEFAULT_PORT_UDP}
+	case strings.EqualFold(nature, LISTENER_HTTP):
+		listener = ListenerConfiguration{active: true, nature: LISTENER_HTTP, port: DEFAULT_PORT_HTTP}
+	default:
+		return listener, fmt.Errorf("unknown type in listener [%s], it is ignored (valid types are %s, %s)", s, LISTENER_UDP, LISTENER_HTTP)
+	}
+	if port == "" {
+		return listener, nil
+	}
+	value, err := strconv.Atoi(port)
+	if err != nil || value < 1 || value > 65535 {
+		return listener, fmt.Errorf("invalid port in listener [%s], the default port [%d] is used instead", s, listener.port)
+	}
+	listener.port = value
+	return listener, nil
+}
+
+// ApplyDefaults completes what has been loaded : listeners, default commands (if there are none), default command and types.
+// It never fails, what can't be completed is reported by Validate
+func (conf *Configuration) ApplyDefaults() {
+	conf.listenersConfiguration = nil
 	for _, s := range conf.Listeners {
-		var splitted = strings.Split(s, ":")
-		var key = splitted[0]
-		var listenerConfiguration = new(ListenerConfiguration)
-		listenerConfiguration.active = true
-		// port stays at 0 when missing or invalid, and is then replaced by the default one of the listener
-		if len(splitted) == 2 && splitted[1] != "" {
-			port, err := strconv.Atoi(splitted[1])
-			if err != nil {
-				logger.Warningf("Invalid port in listener [%s], will use the default port", colorer.Yellow(s))
-			} else {
-				listenerConfiguration.port = port
-			}
-		}
-		if strings.EqualFold(key, LISTENER_UDP) {
-			listenerConfiguration.nature = LISTENER_UDP
-			if listenerConfiguration.port == 0 {
-				listenerConfiguration.port = DEFAULT_PORT_UDP
-			}
-			conf.listenersConfiguration = append(conf.listenersConfiguration, *listenerConfiguration)
-		} else if strings.EqualFold(key, LISTENER_HTTP) {
-			listenerConfiguration.nature = LISTENER_HTTP
-			if listenerConfiguration.port == 0 {
-				listenerConfiguration.port = DEFAULT_PORT_HTTP
-			}
-			conf.listenersConfiguration = append(conf.listenersConfiguration, *listenerConfiguration)
-		} else {
-			logger.Errorf("Unknown listener type [" + colorer.Red(key) + "], valid values are : " + LISTENER_UDP + ", " + LISTENER_HTTP)
+		if listener, _ := parseListener(s); listener.active {
+			conf.listenersConfiguration = append(conf.listenersConfiguration, listener)
 		}
 	}
-	logger.Debugf("Configuration loaded : %+v", conf)
 
-	// If only one command, then force default, and if no commands are found, inject default ones
-	var nbCommands = len(conf.Commands)
-	if nbCommands == 0 || conf.Commands == nil {
+	if len(conf.Commands) == 0 {
 		conf.RegisterDefaultCommand()
-	} else if nbCommands == 1 {
-		if !conf.Commands[0].IsDefault {
-			logger.Warningf("Only one command found in configuration, [" + colorer.Yellow(conf.Commands[0].Operation) + "], and this command is not set as default : forcing default")
-			conf.Commands[0].IsDefault = true
-		}
-	} else {
-		defaultFound := false
-		for _, command := range conf.Commands {
-			if command.IsDefault {
-				defaultFound = true
-			}
-		}
-		if !defaultFound {
-			logger.Errorf("Multiple commands found in configuration [" + strconv.Itoa(len(conf.Commands)) + "] but none of them is defined as default, please review your configuration")
-		}
+	} else if len(conf.Commands) == 1 && !conf.Commands[0].IsDefault {
+		logger.Warningf("Only one command found in configuration, [%s], and this command is not set as default : forcing default", colorer.Yellow(conf.Commands[0].Operation))
+		conf.Commands[0].IsDefault = true
 	}
 
-	// Set type to external if not provided
 	for idx := range conf.Commands {
 		command := &conf.Commands[idx]
 		if command.CommandType == "" {
-			logger.Warningf("Forcing type to [EXTERNAL] for command [" + colorer.Yellow(command.Operation) + "]")
+			logger.Warningf("Forcing type to [EXTERNAL] for command [%s]", colorer.Yellow(command.Operation))
 			command.CommandType = COMMAND_TYPE_EXTERNAL
 		}
 	}
+}
 
-	// Reject commands with improper types
-	improperCommandTypesFound := false
-	for idx := range conf.Commands {
-		command := &conf.Commands[idx]
-		if command.CommandType != COMMAND_TYPE_EXTERNAL && command.CommandType != COMMAND_TYPE_INTERNAL_DLL {
-			logger.Errorf("Command [" + colorer.Green(command.Operation) + "] is configured with an improper type [" + colorer.Red(command.CommandType) + "] (only '" + colorer.Green(COMMAND_TYPE_INTERNAL_DLL) + "' or '" + colorer.Green(COMMAND_TYPE_EXTERNAL) + "' are allowed)")
-			improperCommandTypesFound = true
+// Validate checks the configuration without changing it, once ApplyDefaults has been called.
+// problems have to be reported but must not prevent the daemon from starting, as it may already be running
+// with such a configuration. err contains all the errors that do prevent it
+func (conf *Configuration) Validate() (problems []string, err error) {
+	for _, s := range conf.Listeners {
+		if _, err := parseListener(s); err != nil {
+			problems = append(problems, err.Error())
 		}
 	}
-	if improperCommandTypesFound {
-		return errors.New("some improper command types defined")
+	if len(conf.listenersConfiguration) == 0 {
+		problems = append(problems, "no valid listener, nothing can trigger the commands")
 	}
 
-	// Stop policy
+	// Operation names are only used by HTTP
+	if slices.ContainsFunc(conf.listenersConfiguration, func(l ListenerConfiguration) bool { return l.nature == LISTENER_HTTP }) {
+		problems = append(problems, findOperationConflicts(conf.Commands)...)
+	}
+
+	var defaults []string
+	var errs []error
+	for _, command := range conf.Commands {
+		if command.IsDefault {
+			defaults = append(defaults, command.Operation)
+		}
+		if command.CommandType != COMMAND_TYPE_EXTERNAL && command.CommandType != COMMAND_TYPE_INTERNAL_DLL {
+			errs = append(errs, fmt.Errorf("command [%s] has an improper type [%s] (only '%s' or '%s' are allowed)", command.Operation, command.CommandType, COMMAND_TYPE_INTERNAL_DLL, COMMAND_TYPE_EXTERNAL))
+		}
+	}
+	if len(defaults) == 0 {
+		problems = append(problems, fmt.Sprintf("none of the [%d] commands is defined as default, UDP packets won't trigger anything", len(conf.Commands)))
+	} else if len(defaults) > 1 {
+		problems = append(problems, fmt.Sprintf("several commands are defined as default [%s], only the first one is triggered by UDP packets", strings.Join(defaults, ", ")))
+	}
+	return problems, errors.Join(errs...)
+}
+
+// logSettings displays the settings that change how the daemon behaves
+func (conf *Configuration) logSettings() {
+	logger.Debugf("Configuration loaded : %+v", conf)
+
 	if conf.ExitIfAnyPortIsAlreadyUsed {
 		logger.Infof("Daemon will stop if any listener can't be started (per `ExitIfAnyPortIsAlreadyUsed` configuration)")
 	} else {
 		logger.Debugf("Daemon won't stop even if one listener can't be started (per `ExitIfAnyPortIsAlreadyUsed` configuration)")
 	}
 
-	// Avoid dual UDP sending
 	if conf.AvoidDualUDPSending.Active {
-		logger.Infof("Avoid dual UDP sending enabled, delay is [" + colorer.Green(conf.AvoidDualUDPSending.Delay) + "]")
+		logger.Infof("Avoid dual UDP sending enabled, delay is [%s]", colorer.Green(conf.AvoidDualUDPSending.Delay))
 	} else {
 		logger.Debugf("Avoid dual UDP sending not enabled")
 	}
 
-	// Delay Before Commands
 	if conf.DelayBeforeCommands.Active {
-		logger.Infof("Extra delay before commands is activated, delay is [" + colorer.Green(conf.DelayBeforeCommands.Delay) + "]")
+		logger.Infof("Extra delay before commands is activated, delay is [%s]", colorer.Green(conf.DelayBeforeCommands.Delay))
 	} else {
 		logger.Debugf("Extra delay before commands not activated")
 	}
-
-	return nil
 }

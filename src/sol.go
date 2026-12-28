@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/SR-G/argweave"
@@ -37,7 +39,7 @@ func executeCommandGenerateConfiguration(options CommandLineOptions) {
 	// Prepare new default configuration and associated bytes
 	c := Configuration{}
 	c.InitDefaultConfiguration()
-	c.Parse()
+	c.ApplyDefaults()
 
 	b, err := json.MarshalIndent(c, "", "    ")
 	if err != nil {
@@ -109,17 +111,21 @@ func determineConfigurationFileName(options CommandLineOptions) string {
 	return fullConfigurationFileName
 }
 
-// loadConfiguration also applies the configured log level
+// loadConfiguration also applies the configured log level, and logs the problems that don't prevent the daemon from starting.
+// All errors found once the file has been read are returned together
 func loadConfiguration(fileName string) (Configuration, error) {
 	conf := Configuration{}
 	conf.InitDefaultConfiguration()
 	if err := conf.Load(fileName); err != nil {
 		return conf, err
 	}
-	if err := conf.RefineLogger(); err != nil {
-		return conf, err
+	logLevelErr := conf.RefineLogger()
+	conf.ApplyDefaults()
+	problems, err := conf.Validate()
+	for _, problem := range problems {
+		logger.Errorf("Configuration problem (program will however continue) : %s", colorer.Red(problem))
 	}
-	return conf, conf.Parse()
+	return conf, errors.Join(logLevelErr, err)
 }
 
 func startDaemon(ctx context.Context, options CommandLineOptions) int {
@@ -132,9 +138,12 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 	}
 
 	if err != nil {
-		logger.Errorf("Stopping daemon due to configuration errors : %s", colorer.Red(err.Error()))
+		// One line per log, whereas joined errors are separated by line breaks
+		logger.Errorf("Stopping daemon due to configuration errors : %s", colorer.Red(strings.ReplaceAll(err.Error(), "\n", " ; ")))
 		return argweave.OS_EXIT_OPTIONS_IN_ERROR
 	}
+
+	conf.logSettings()
 
 	logger.Infof("Application [" + colorer.Green(Version.ApplicationName) + "], version [" + colorer.Green(Version.GetVersion()) + "], compilation timestamp [" + colorer.Green(Version.CompilationTimestamp) + "], git commit [" + colorer.Green(Version.Commit) + "]")
 

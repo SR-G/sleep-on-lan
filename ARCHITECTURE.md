@@ -25,7 +25,7 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 ## Startup
 
 1. The first existing file wins: `--config`, then the platform paths (Linux and macOS: `/etc/sol.json`, `/etc/sleep-on-lan.json`), then `sol.json` beside the binary. With none, defaults apply. A missing `--config` file is not an error; lookup simply continues.
-2. `InitDefaultConfiguration`, `Load`, `RefineLogger`, `Parse`. `Parse` adds the platform's default commands when none are configured.
+2. `loadConfiguration` runs `InitDefaultConfiguration`, `Load`, `RefineLogger`, `ApplyDefaults`, `Validate`. `ApplyDefaults` converts the listeners and adds the platform's default commands when none are configured; it never fails. `Validate` changes nothing and separates problems, which are logged as errors while the daemon still starts (listeners, operation names, default command), from fatal errors (command types). Fatal errors, unknown log level included, are reported together with exit code 2. An unreadable or invalid JSON file stops at `Load`.
 3. `main` creates a context cancelled by SIGINT or SIGTERM, and calls `Daemon.Run`, which runs each listener in its own goroutine.
 4. `Run` returns once the context is cancelled or `/quit` is called (exit code 0), or, if `ExitIfAnyPortIsAlreadyUsed` is set, when a listener fails (exit code 1). It first closes the UDP sockets and leaves 2 seconds to the ongoing HTTP requests. Commands still waiting for their delay are dropped; running ones are neither interrupted nor awaited.
 
@@ -51,7 +51,7 @@ Any other target fails to compile on exactly these three symbols.
 
 ## Behaviour worth knowing
 
-- **Ports:** a listener with a missing, zero or invalid port uses `DEFAULT_PORT_UDP` (9) or `DEFAULT_PORT_HTTP` (8009).
+- **Ports:** a listener with a missing or invalid port (outside 1 to 65535) uses `DEFAULT_PORT_UDP` (9) or `DEFAULT_PORT_HTTP` (8009).
 - **Routes are exact:** `/sleep/` with a trailing slash returns 404.
 - **UDP matching is loose.** Bytes 6 to 11 are read, reversed and compared with local MACs. Neither the `FF` header nor the 16 repetitions are checked, so any packet of 12 bytes or more with the right bytes triggers the command.
 - **Only interfaces that have an IP address count**, because `LocalNetworkMap` is keyed by address.
