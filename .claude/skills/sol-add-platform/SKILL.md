@@ -8,12 +8,12 @@ description: Add or change support for an operating system in Sleep-On-LAN, in p
 1. Create `src/sleeper_<goos>.go` with the three symbols of the platform contract in `ARCHITECTURE.md`. Set `conf.Commands`, not the global `configuration`.
 2. Leave the listeners and the other platforms' files alone.
 3. Vet and build every platform and architecture, then follow `sol-verify`.
-4. Makefile: add the target to `install`, and to `distribution` (the `mkdir`, the binary, `sol.json`, the zip). Failed targets do not fail `make`; read the output.
+4. Makefile: add `<goos>_<goarch>` to `PLATFORMS`, and a new system to the loop in `lint`. Every system except Linux is released as an archive and needs a `resources/script/<goos>/` folder with at least one file.
 5. README: supported systems, configuration paths, default command, installation as a service. Also update the program description in `sol.go` and the comments in `constants.go`.
 
 # macOS (darwin)
 
-Implemented in `sleeper_darwin.go`, based on draft PR #54 by Wael Nasreddine (kalbasit). Experimental: sleep is not confirmed on a real Mac (issue #78), and the maintainer has none. The Makefile does not build or package it yet.
+Implemented in `sleeper_darwin.go`, based on draft PR #54 by Wael Nasreddine (kalbasit). Experimental: sleep is not confirmed on a real Mac (issue #78), and the maintainer has none. The Makefile builds and packages it.
 
 ## Design
 
@@ -31,7 +31,7 @@ Implemented in `sleeper_darwin.go`, based on draft PR #54 by Wael Nasreddine (ka
 | Local network privacy (macOS 15+) | Receiving UDP broadcasts needs permission. launchd **daemons**, root processes and tools run from Terminal or SSH are exempt; launchd **agents** are not | Apple TN3179 |
 | Minimum version | Go 1.26: macOS 12. Go 1.27: macOS 13 | Go release notes |
 
-Consequence: `resources/script/sleep-on-lan.plist` is a LaunchDaemon for `/Library/LaunchDaemons`, not a LaunchAgent. Its root rights also cover `/state/ip/:ip`, which uses privileged ping.
+Consequence: `resources/script/darwin/sleep-on-lan.plist` is a LaunchDaemon for `/Library/LaunchDaemons`, not a LaunchAgent. Its root rights also cover `/state/ip/:ip`, which uses privileged ping.
 
 Mentioned in the README from general knowledge, still to be confirmed on a Mac:
 
@@ -42,5 +42,5 @@ Mentioned in the README from general knowledge, still to be confirmed on a Mac:
 ## Verifying without a Mac
 
 - **From Linux:** `GOOS=darwin go vet .` and builds for both architectures.
-- **On a GitHub Actions macOS runner:** `.github/workflows/macos.yml` runs the smoke test and starts the launchd daemon on Apple Silicon and Intel. Keep its commands harmless, never `pmset sleepnow`.
+- **On a GitHub Actions macOS runner:** the `macos` job of `.github/workflows/verify.yml` runs the smoke test and starts the launchd daemon on Apple Silicon and Intel. Keep its commands harmless, never `pmset sleepnow`.
 - **Only on a real Mac:** the machine actually sleeps, stays asleep, and wakes again; a broadcast from another machine arrives; the LaunchDaemon starts at boot. Ask the people on #78 and #54, and keep it labelled experimental until one of them confirms.

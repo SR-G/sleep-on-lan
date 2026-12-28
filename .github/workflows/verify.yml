@@ -1,0 +1,99 @@
+name: Reusable Go verification
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Check formatting
+        run: |
+          files="$(gofmt -l src)"
+          if [ -n "$files" ]; then
+            echo "The following Go files are not formatted:"
+            printf '%s\n' "$files"
+            exit 1
+          fi
+
+      - name: Run tests
+        run: make test
+
+      - name: Run race-enabled tests
+        run: make race
+
+      - name: Run static analysis for every supported system
+        run: make lint
+
+      - name: Build release files
+        run: make distribution
+
+      # Root is needed to listen on port 9
+      - name: Smoke test (does not sleep the machine)
+        run: sudo .github/scripts/smoke-test.sh "$PWD/distribution/sol-linux-amd64"
+
+  # No make here : macOS ships GNU Make 3.81, which ignores .ONESHELL
+  macos:
+    name: macOS (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel] # Apple Silicon, Intel
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Run tests
+        working-directory: src
+        run: go test ./...
+
+      - name: Run static analysis
+        working-directory: src
+        run: go vet ./...
+
+      - name: Build binary
+        working-directory: src
+        run: go build -o "$RUNNER_TEMP/sol" .
+
+      - name: Smoke test (does not sleep the machine)
+        run: .github/scripts/smoke-test.sh "$RUNNER_TEMP/sol"
+
+      - name: Start as a launchd daemon
+        run: |
+          plutil -lint resources/script/darwin/sleep-on-lan.plist
+          echo '{"Commands":[{"Operation":"noop","Command":"/usr/bin/true","Default":true,"Type":"external"}]}' | sudo tee /etc/sol.json
+          sudo mkdir -p /usr/local/bin
+          sudo install -m 755 "$RUNNER_TEMP/sol" /usr/local/bin/sol
+          sudo install -o root -g wheel -m 644 resources/script/darwin/sleep-on-lan.plist /Library/LaunchDaemons/sleep-on-lan.plist
+          sudo launchctl bootstrap system /Library/LaunchDaemons/sleep-on-lan.plist
+          curl -sf --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8009/state/local/online
+          curl -sf http://127.0.0.1:8009/ | grep 'operation="noop"'
+          sudo launchctl bootout system/sleep-on-lan
+
+      - name: Daemon logs
+        if: failure()
+        run: sudo cat /var/log/sleep-on-lan.log || true

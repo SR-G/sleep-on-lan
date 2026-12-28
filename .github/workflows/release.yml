@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Check version and release notes
+    runs-on: ubuntu-latest
+    outputs:
+      previous: ${{ steps.notes.outputs.previous }}
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The version is only defined in the Makefile, the tag has to match it
+      - name: Compare tag and Makefile version
+        run: |
+          expected="$(make -s get-version)"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the Makefile version $expected"
+            exit 1
+          fi
+
+      # Done before the long checks, in order to fail early if CHANGELOG.md has not been updated
+      - name: Preview release notes
+        id: notes
+        run: |
+          # Last RELEASE and not last tag : a RELEASE has to include what its SNAPSHOTs already contained
+          previous="$(git describe --tags --abbrev=0 --match '*-RELEASE' HEAD^)"
+          .github/scripts/release-notes.sh "$GITHUB_REF_NAME" "$previous" >> "$GITHUB_STEP_SUMMARY"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    uses: ./.github/workflows/verify.yml
+
+  binaries:
+    name: Build and publish binaries
+    needs: [prepare, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Build release files
+        run: make distribution
+
+      - name: Create checksums
+        working-directory: distribution
+        run: sha256sum sol-* > checksums.txt
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+        run: |
+          .github/scripts/release-notes.sh "$GITHUB_REF_NAME" "$PREVIOUS" > "$RUNNER_TEMP/notes.md"
+          flags=()
+          case "$GITHUB_REF_NAME" in
+            *-SNAPSHOT) flags+=(--prerelease) ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" distribution/* \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --generate-notes \
+            --notes-start-tag "$PREVIOUS" \
+            "${flags[@]}"

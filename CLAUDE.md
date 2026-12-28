@@ -1,16 +1,16 @@
 # Sleep-On-LAN
 
-Small Go daemon that puts its host to sleep (or runs any configured command) when it receives a Wake-on-LAN packet carrying the host's **reversed** MAC address, or an HTTP GET. Ships for Linux and Windows. macOS support is experimental: it builds, but sleep has not been confirmed on a real Mac (issue #78), and the Makefile does not package it yet.
+Small Go daemon that puts its host to sleep (or runs any configured command) when it receives a Wake-on-LAN packet carrying the host's **reversed** MAC address, or an HTTP GET. Ships for Linux and Windows. macOS support is experimental: it is built and released, but sleep has not been confirmed on a real Mac (issue #78).
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing behaviour: it covers the flow, the platform contract and the known defects.
 
 ## Layout
 
 - `src/`: the whole program, one flat `package main`. The Go module root is `src/`, not the repository root.
-- `resources/configuration/`: sample JSON files. `default/sol-basic-configuration.json` ships in the release as `sol.json`; the `dev/*.HS-*` files are deliberately invalid.
-- `resources/script/`: Windows service scripts (NSSM) and the macOS launchd file.
-- `.github/`: macOS workflow and the smoke test it runs.
-- `bin/`: build output, git-ignored.
+- `resources/configuration/`: sample JSON files. `default/sol-basic-configuration.json` ships in the Windows and macOS archives as `sol.json`; the `dev/*.HS-*` files are deliberately invalid.
+- `resources/script/<goos>/`: Windows service scripts (NSSM) and the macOS launchd file. Everything in these folders ships in the archives.
+- `.github/`: CI, CodeQL and release workflows, and the scripts they run (smoke test, release notes). `verify.yml` holds the Linux and macOS checks shared by CI and release.
+- `bin/`, `distribution/`: build output, git-ignored.
 
 ## Commands
 
@@ -23,7 +23,7 @@ gofmt -l .                                  # must print nothing
 go test .                                   # never executes a real command
 ```
 
-Unit tests (`go test .`) must never reach platform code: give `NewDaemon` a fake `Runner`. Keep argument parsing out of `init()`: it would reject the flags `go test` passes. CI covers macOS only (`.github/workflows/macos.yml`). To check behaviour, use the `sol-verify` skill.
+Unit tests (`go test .`) must never reach platform code: give `NewDaemon` a fake `Runner`. Keep argument parsing out of `init()`: it would reject the flags `go test` passes. CI runs the tests on Linux and macOS; Windows is only vetted and cross-compiled. To check behaviour, use the `sol-verify` skill.
 
 ## Safety
 
@@ -35,15 +35,16 @@ Unit tests (`go test .`) must never reach platform code: give `NewDaemon` a fake
 - No new global state: configuration and runtime state belong to `Daemon`. Listeners return errors, only `main` chooses the exit code.
 - Log with `logger.Infof` and friends, wrapping values in `colorer.Green/Red/Yellow`. Existing calls concatenate strings; prefer format verbs in new code, since a `%` in a concatenated value corrupts the line.
 - JSON decoding uses `DisallowUnknownFields`. Adding a configuration field is safe; renaming or removing one stops existing users' daemons at startup.
-- Document user-visible changes in `README.md`, in the same commit.
+- Document user-visible changes in `README.md` and in the current section of `CHANGELOG.md`, in the same commit.
 
 ## Build and release traps
 
 The release procedure is in the README. What it does not say:
 
-- The Makefile uses `.ONESHELL` without `set -e`, so **`make install` succeeds even when a target fails to compile**. `make distribution` can then package a stale binary from `$GOPATH/bin`. Read the output, or check binary timestamps.
-- `make install` cross-compiles with `go install`, which refuses to run when `GOBIN` is set. Unset it first.
-- `make install` starts with `make clean`, which deletes `bin/`.
-- `make conf` is broken: it copies a misspelled filename (`developement`).
+- Pushing a `v*.*.*` tag publishes a GitHub release (`release.yml`). It fails if the tag differs from `make get-version`, or if `CHANGELOG.md` has no section for the version. The section becomes the release description.
+- The Makefile uses `.ONESHELL`: a recipe only stops on a failing line because of `.SHELLFLAGS := -ec`. Keep it, otherwise failed builds go unnoticed.
+- `make build`, `run`, `version`, `install` and `distribution` all start with `make clean`, which deletes `bin/` and `distribution/`.
+- Released platforms are listed once, in `PLATFORMS`. `make distribution` creates `sol-<os>-<arch>` for each: a bare binary for Linux, an archive (`.zip` for Windows, `.tar.gz` for macOS) with the binary, `sol.json` and the scripts for the others.
+- `make run` uses the default commands: calling `/sleep` on it suspends the machine.
 - The version is written once, in the Makefile (`VERSION`, `VERSION_LABEL`), and injected with `-X` into `github.com/SR-G/sul`. A plain `go build` reports `dev`. A wrong `-X` path is silently ignored: check `sol --version` after changing it.
 - The minimum OS version follows the Go toolchain: Go 1.26 needs macOS 12 or later, Go 1.27 needs macOS 13 or later.

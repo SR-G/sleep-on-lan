@@ -1,0 +1,39 @@
+# Changelog
+
+Main changes of each version, for the users. The section matching the version is published in the GitHub release, so use full URLs for links.
+
+## 2.0.0
+
+Several dependency upgrades, optimizations or small fixes added, hence a new version. Also preparation of the features needed for the upcoming sleep-on-lan-companion (a traybar that will allow to manage (wake, sleep) all computers running sleep-on-lan)).
+
+### Before upgrading
+
+- There is now one download per platform, instead of a single ZIP for all of them. Linux downloads are bare binaries, to be renamed to `sol` : see [Usage](https://github.com/SR-G/sleep-on-lan#usage).
+- Existing `sol.json` files remain valid.
+- Windows 10 / Windows Server 2016 or later is now needed, due to the upgrade of the `go` toolchain.
+- When the daemon can't start (configuration errors, or port already used with `ExitIfAnyPortIsAlreadyUsed`), the exit code is no longer `0`.
+- `/state/ip/<ip>` returns `unknown` instead of `offline` when the ping can't be sent (missing rights, for example).
+
+### New
+
+- Experimental macOS support, for Apple Silicon and Intel : please report on [#78](https://github.com/SR-G/sleep-on-lan/issues/78) whether it works for you.
+- Binary for 32-bit x86 Linux ([#55](https://github.com/SR-G/sleep-on-lan/issues/55)).
+- HTTP endpoints work with or without a trailing slash (`/sleep` and `/sleep/`).
+- `/wol/<mac>` also accepts MAC addresses written with dashes (`aa-bb-cc-dd-ee-ff`).
+- More configuration mistakes are reported at startup : no default command or several ones, duplicated operations, operations named like a built-in route, invalid ports, invalid delays.
+- A command is never executed twice at the same time : while it is waiting or running, other requests for it are ignored (and the HTTP result is `false`).
+- Documentation to start the program with the Windows Task Scheduler, without any extra tool.
+
+### Fixed
+
+- UDP packets that are too short to be magic packets no longer put the computer to sleep ([#52](https://github.com/SR-G/sleep-on-lan/pull/52)).
+- `UDP` and `HTTP` listeners declared without a port now use the documented ones (9 and 8009) instead of a random one.
+- `/wol/<mac>` returns `false` when the packet could not be sent, instead of always `true`.
+- JSON and XML results are sent with the right content type.
+- Operations containing a sub-`/` can be triggered through HTTP.
+- `generate-configuration` includes the default commands on Windows.
+- The HTTP password is no longer written in clear text in the `DEBUG` logs.
+
+### Under the hood
+
+- All dependencies upgraded, unmaintained ones replaced, unit tests added, and releases built by GitHub Actions with a `checksums.txt` file.

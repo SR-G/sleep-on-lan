@@ -1,92 +1,112 @@
-SOURCEDIR=.
-SOURCES := $(shell find $(SOURCEDIR) -name '*.go')
+ROOT_DIR := $(CURDIR)
+SOURCE_DIR := ${ROOT_DIR}/src
+SOURCES := $(shell find src -type f -name '*.go')
+BUILD_DIR := ${ROOT_DIR}/bin
+DISTRIBUTION_DIR := ${ROOT_DIR}/distribution
 
 BINARY=sol
-PWD := $(shell pwd)
-
-VERSION=1.1.2
+VERSION=2.0.0
 VERSION_LABEL=SNAPSHOT
-PACKAGE=sleep-on-lan
-DISTRIBUTION_PACKAGE=SleepOnLAN-${VERSION}-${VERSION_LABEL}
-SUL_PACKAGE=github.com/SR-G/sul
+VERSION_NAME=
 
-LDFLAGS=-ldflags "-s -w -X '${SUL_PACKAGE}.BuildVersion=${VERSION}' -X '${SUL_PACKAGE}.BuildVersionLabel=${VERSION_LABEL}'"
+# Released platforms, as <GOOS>_<GOARCH>
+PLATFORMS=linux_amd64 linux_386 linux_arm64 linux_arm windows_amd64 windows_386 darwin_amd64 darwin_arm64
 
-ifeq ($(shell hostname),jupiter)
-	DOCKER_IMAGE="tensin-app-golang"
-else
-	DOCKER_IMAGE="library/golang"
-endif
+LDFLAGS=-trimpath -ldflags "-s -w -X github.com/SR-G/sul.BuildVersion=${VERSION} -X github.com/SR-G/sul.BuildVersionLabel=${VERSION_LABEL} -X github.com/SR-G/sul.BuildVersionName=${VERSION_NAME}"
+LINUX_EXTRA_FLAGS=-tags netgo
+CGO_ENABLED=CGO_ENABLED=0
 
-.PHONY: install clean deploy run 
+DEFAULT_CONFIGURATION=resources/configuration/default/sol-basic-configuration.json
+DEV_CONFIGURATION=resources/configuration/dev/sol-local-development-configuration.json
+
+.PHONY: get-version clean build conf run mod format test race lint version nm install distribution help
 
 .ONESHELL: # Applies to every targets in the file!
 
-# DEV / Quick build
-build:
-	cd src/
-	go install ${LDFLAGS} sleep-on-lan
+# With .ONESHELL, a failing line is ignored unless the shell runs with -e
+.SHELLFLAGS := -ec
 
-# DEV / Clean
-clean:
-	rm -rf bin
+get-version: ## [DEV] Display the current version
+	@echo "v${VERSION}-${VERSION_LABEL}"
 
-# DEV / Deploy configuration
-conf:
-	mkdir bin/
-	cp resources/configuration/dev/sol-local-developement-configuration.json bin/
+clean: ## [DEV] Clean everything
+	rm -rf ${BUILD_DIR} ${DISTRIBUTION_DIR}
 
-# DEV / Run binary with DEV configuration
-run:
-	setcap 'cap_net_bind_service=+ep' ${GOPATH}/bin/sleep-on-lan
-	# ${GOPATH}/bin/sleep-on-lan -c resources/configuration/dev/sol-local-development-configuration.HS-hard-error.json
-	${GOPATH}/bin/sleep-on-lan -c resources/configuration/dev/sol-local-development-configuration.json
+build: clean ## [DEV] Quick compile the binary for the current platform
+	mkdir -p ${BUILD_DIR}
+	cd ${SOURCE_DIR}
+	${CGO_ENABLED} go build ${LDFLAGS} -o ${BUILD_DIR}/${BINARY} .
 
-# DEV / Create ZIP 
-distribution: install
-	mkdir -p bin/linux_amd64/ bin/linux_386/ bin/linux_arm64/ bin/linux_arm/ bin/windows_amd64/ bin/windows_386/
-	cp ${GOPATH}/bin/${PACKAGE} bin/linux_amd64/sol
-	cp ${GOPATH}/bin/linux_arm64/${PACKAGE} bin/linux_arm64/sol
-	cp ${GOPATH}/bin/linux_386/${PACKAGE} bin/linux_386/sol
-	cp ${GOPATH}/bin/linux_arm/${PACKAGE} bin/linux_arm/sol
-	cp ${GOPATH}/bin/windows_amd64/${PACKAGE}.exe bin/windows_amd64/sol.exe
-	cp ${GOPATH}/bin/windows_386/${PACKAGE}.exe bin/windows_386/sol.exe
-	cp resources/configuration/default/sol-basic-configuration.json bin/linux_amd64/sol.json
-	cp resources/configuration/default/sol-basic-configuration.json bin/linux_arm64/sol.json
-	cp resources/configuration/default/sol-basic-configuration.json bin/linux_386/sol.json
-	cp resources/configuration/default/sol-basic-configuration.json bin/linux_arm/sol.json
-	cp resources/configuration/default/sol-basic-configuration.json bin/windows_amd64/sol.json
-	cp resources/configuration/default/sol-basic-configuration.json bin/windows_386/sol.json
-	cp resources/script/*.bat bin/windows_amd64
-	cp resources/script/*.bat bin/windows_386
-	cd bin/ 
-	zip -r -9 ${DISTRIBUTION_PACKAGE}.zip ./linux_amd64/
-	zip -r -9 ${DISTRIBUTION_PACKAGE}.zip ./linux_arm64/
-	zip -r -9 ${DISTRIBUTION_PACKAGE}.zip ./linux_386/
-	zip -r -9 ${DISTRIBUTION_PACKAGE}.zip ./linux_arm/
-	zip -r -9 ${DISTRIBUTION_PACKAGE}.zip ./windows_amd64/
-	zip -r -9 ${DISTRIBUTION_PACKAGE}.zip ./windows_386/
+conf: ## [DEV] Copy the DEV configuration next to the binary (after a build)
+	mkdir -p ${BUILD_DIR}
+	cp ${DEV_CONFIGURATION} ${BUILD_DIR}/${BINARY}.json
 
-# DEV / Update GO modules
-mod: 
-	cd src/
+run: build ## [DEV] Run the binary with the DEV configuration (warning, /sleep really suspends the host)
+	${BUILD_DIR}/${BINARY} -c ${DEV_CONFIGURATION}
+
+mod: ## [DEV] Update go modules
+	cd ${SOURCE_DIR}
 	go mod tidy
 
-# DEV / Format code
-format:
-	cd src/
-	gofmt -w .
+format: ## [DEV] Format code
+	gofmt -w ${SOURCES}
 
-# DEV / Build all binaries
-install: clean
-	cd src/
-	GOARCH=386 GOOS=windows go install ${LDFLAGS} ${PACKAGE}
-	GOARCH=amd64 GOOS=windows go install ${LDFLAGS} ${PACKAGE}
-	GOARCH=386 GOOS=linux go install ${LDFLAGS} -a -tags netgo -installsuffix netgo ${PACKAGE}
-	GOARCH=amd64 GOOS=linux go install ${LDFLAGS} -a -tags netgo -installsuffix netgo ${PACKAGE}
-	GOARCH=arm64 GOOS=linux go install ${LDFLAGS} -a -tags netgo -installsuffix netgo ${PACKAGE}
-	GOARCH=arm GOOS=linux go install ${LDFLAGS} -a -tags netgo -installsuffix netgo ${PACKAGE}
+test: ## [DEV] Run all tests
+	cd ${SOURCE_DIR}
+	go test ./...
 
-# DEV / Run docker
-docker:
-	docker run --rm -it --name "docker-sleep-on-lan-build" -p 8009:8009 -v ${PWD}:/go ${DOCKER_IMAGE} /bin/bash
+race: ## [DEV] Run tests with the race detector
+	cd ${SOURCE_DIR}
+	go test -race ./...
+
+lint: ## [DEV] Run go vet for every supported system
+	cd ${SOURCE_DIR}
+	for os in linux windows darwin; do
+		GOOS=$$os go vet ./...
+	done
+
+version: build ## [DEV] Extract the version (in go resources way) from binary
+	go version -m ${BUILD_DIR}/${BINARY}
+
+nm: ## [DEV] Analyze symbols in binary (need to remove LDFLAGS -s -w)
+	go tool nm ${BUILD_DIR}/${BINARY}
+
+install: clean ## [RELEASE] Build the release binaries for all platforms
+	cd ${SOURCE_DIR}
+	for platform in ${PLATFORMS}; do
+		os=$${platform%_*}
+		arch=$${platform#*_}
+		ext=
+		flags=
+		case $$os in
+			windows) ext=.exe ;;
+			linux) flags="${LINUX_EXTRA_FLAGS}" ;;
+		esac
+		echo "Building $$platform"
+		${CGO_ENABLED} GOOS=$$os GOARCH=$$arch go build ${LDFLAGS} $$flags -o ${BUILD_DIR}/$$platform/${BINARY}$$ext .
+	done
+
+distribution: install ## [RELEASE] Create the release files in distribution/ (binaries for linux, archives for windows and macOS)
+	mkdir -p ${DISTRIBUTION_DIR}
+	for platform in ${PLATFORMS}; do
+		os=$${platform%_*}
+		name=${BINARY}-$$os-$${platform#*_}
+		if [ $$os = linux ]; then
+			cp ${BUILD_DIR}/$$platform/${BINARY} ${DISTRIBUTION_DIR}/$$name
+			continue
+		fi
+		mkdir -p ${BUILD_DIR}/archives/$$name
+		cp ${BUILD_DIR}/$$platform/* resources/script/$$os/* ${BUILD_DIR}/archives/$$name/
+		cp ${DEFAULT_CONFIGURATION} ${BUILD_DIR}/archives/$$name/${BINARY}.json
+		case $$os in
+			windows) (cd ${BUILD_DIR}/archives && zip -q -r -9 -X ${DISTRIBUTION_DIR}/$$name.zip $$name) ;;
+			*) tar -czf ${DISTRIBUTION_DIR}/$$name.tar.gz --owner=0 --group=0 --numeric-owner -C ${BUILD_DIR}/archives $$name ;;
+		esac
+	done
+
+help: ## [HELP] Display commands defined in this makefile
+	@sed \
+		-e '/^[a-zA-Z0-9_\-]*:.*##/!d' \
+		-e 's/:.*##\s*/:/' \
+		-e 's/^\(.\+\):\(.*\)/$(shell tput setaf 6)\1$(shell tput sgr0):\2/' \
+		$(MAKEFILE_LIST) | sort | column -c2 -t -s :

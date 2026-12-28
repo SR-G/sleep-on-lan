@@ -14,7 +14,21 @@ Written in `go`, the code shoud run on linux, windows and macOS platforms (macOS
 
 ## Usage
 
-Grab the latest windows + linux release or snapshot : https://github.com/SR-G/sleep-on-lan/releases/ (for macOS, see [Under macOS](#under-macos))
+Grab the latest release or snapshot : https://github.com/SR-G/sleep-on-lan/releases/
+
+Releases starting with 2.0.0 provide one file per platform (instead of a single ZIP for all of them) :
+
+| System | Files |
+| --- | --- |
+| Linux | `sol-linux-amd64`, `sol-linux-386`, `sol-linux-arm64`, `sol-linux-arm` (binaries) |
+| Windows | `sol-windows-amd64.zip`, `sol-windows-386.zip` |
+| macOS (experimental, see [Under macOS](#under-macos)) | `sol-darwin-arm64.tar.gz` (Apple Silicon), `sol-darwin-amd64.tar.gz` (Intel) |
+
+Under linux, rename the downloaded file to `sol`, the name used in this documentation, and make it executable with `chmod +x sol`.
+
+The windows and macOS archives contain the binary (`sol.exe` or `sol`), a default configuration (`sol.json`) and the files needed to start it automatically (see [Installation](#installation)).
+
+No configuration file is needed to start. To customize one, use the [configuration examples](resources/configuration/default/) or [generate it](#generate-a-default-configuration).
 
 ### Sleep through UDP
 
@@ -195,7 +209,7 @@ The Sleep-On-Lan process may be run manually or, for convenience, started automa
 
 #### With the Task Scheduler (no extra tool)
 
-1. Move the `windows_amd64` folder where you want to keep it, e.g. `C:\Tools\SleepOnLan`.
+1. Extract `sol-windows-amd64.zip` and move the files where you want to keep them, e.g. `C:\Tools\SleepOnLan`.
 2. Run `sol.exe` once by hand, allow it through the Windows firewall when prompted, then close it.
 3. Open PowerShell as administrator (type `powershell` in the Start menu, then press `Ctrl+Shift+Enter`).
 4. Run (adjust the path):
@@ -240,6 +254,8 @@ Configure logs of the service in an external file (adjust the paths as needed) :
 <pre>C:\Tools\nssm\2.24\win64\nssm.exe set SleepOnLan AppStdout "C:\Tools\SleepOnLan\sleeponlan-windows.log"
 C:\Tools\nssm\2.24\win64\nssm.exe set SleepOnLan AppStderr "C:\Tools\SleepOnLan\sleeponlan-windows.log"
 </pre>
+
+These commands are also available as [scripts](resources/script/windows/) (`.bat` files, included in the archive, paths have to be adjusted).
 
 Reference : [nssm](https://nssm.cc/usage)
 
@@ -296,9 +312,9 @@ You may of course daemonize the process or launch it through an external monitor
 
 macOS support is **experimental** : please report on [issue #78](https://github.com/SR-G/sleep-on-lan/issues/78) whether it works for you.
 
-#### Build
+#### Download or build
 
-There is no macOS binary in the releases yet. With [go](https://go.dev/dl/) installed (go 1.26 requires macOS 12 or later, go 1.27 requires macOS 13 or later), from a clone of this repository :
+Download the archive matching your Mac (see [Usage](#usage)) and extract it, or build the binary. With [go](https://go.dev/dl/) installed (go 1.26 requires macOS 12 or later, go 1.27 requires macOS 13 or later), from a clone of this repository :
 
 ```bash
 cd src
@@ -309,16 +325,16 @@ To build from another system, add `GOOS=darwin` and either `GOARCH=arm64` (Apple
 
 #### Start automatically
 
-Install it as a daemon with the provided [launchd file](resources/script/sleep-on-lan.plist), from the `src` folder :
+Install it as a daemon with the provided [launchd file](resources/script/darwin/sleep-on-lan.plist), from the extracted folder (if you built the binary, copy the launchd file next to it first) :
 
 ```bash
 sudo mkdir -p /usr/local/bin
 sudo install -m 755 sol /usr/local/bin/sol
-sudo install -o root -g wheel -m 644 ../resources/script/sleep-on-lan.plist /Library/LaunchDaemons/sleep-on-lan.plist
+sudo install -o root -g wheel -m 644 sleep-on-lan.plist /Library/LaunchDaemons/sleep-on-lan.plist
 sudo launchctl bootstrap system /Library/LaunchDaemons/sleep-on-lan.plist
 ```
 
-An optional configuration may be stored under `/etc/sol.json`. Logs are written in `/var/log/sleep-on-lan.log`.
+An optional configuration may be stored under `/etc/sol.json`, for example the provided one (`sudo install -m 644 sol.json /etc/sol.json`, before the `launchctl` command). Logs are written in `/var/log/sleep-on-lan.log`.
 
 Use a daemon (`/Library/LaunchDaemons`) and not an agent (`LaunchAgents`) : since macOS 15, agents need an extra "Local Network" permission to receive the magic packets.
 
@@ -436,21 +452,21 @@ Switch  Network_SoL_Laptop   	"Sleep PC (laptop)"   <sleep>		(WoL, Status, Netwo
 
 ### Regular operations
 
-A few commands are available through the provided `Makefile` (after `export GOPATH=~/go/`, for example) : 
+A few commands are available through the provided `Makefile` (`make help` lists all of them). They need `go`, either installed locally or from the container below.
 
-- Launch a `golang` docker container (to be executed from host) :
+- Create the binary for the current platform, under `bin/` :
 
 ```bash
-make docker
+make build
 ```
 
-- Create binaries (from the inside of the container) :
+- Create binaries for all platforms, under `bin/<os>_<arch>/` :
 
 ```bash
 make install
 ```
 
-- Create distribution (from the inside of the container - note, `zip` package is required) :
+- Create distribution (one file per platform, under `distribution/` : binaries for linux, archives for windows and macOS - note, `zip` package is required) :
 
 ```bash
 make distribution
@@ -462,32 +478,27 @@ make distribution
 make clean
 ```
 
-- Launch the generated binary (from the inside of the container) : 
+- Build and launch the binary with the development configuration (HTTP on port 9009 ; calling `/sleep` really suspends the computer) : 
 
 ```bash
 make run
 ```
 
-### Build with an old go version
-
-```
-docker run --rm --name "golang" -it -v $(pwd):/src/ -w /src/ registry.tensin.org/tensin-base-debian-golang-1.20 /bin/bash
-```
-
 ### Release procedure
 
 - Update release version in makefile (`VERSION` and `VERSION_LABEL`, the only place where it is defined)
+- Complete the section of this version in [CHANGELOG.md](CHANGELOG.md) (`## 2.0.0`, shared by `SNAPSHOT` and `RELEASE`)
 - Commit everything & create new tag
 
 ```bash
-VERSION="1.1.0-RELEASE "
-git checkout master
+VERSION="2.0.0-RELEASE"
+git switch master
 git pull --ff-only origin master
-git tag -a v${VERSION} -m "Release v${VERSION}$"
+git tag -a v${VERSION} -m "Release v${VERSION}"
 git push origin v${VERSION}
 ```
 - Build from a clean checkout : `--version` displays the git commit and its date (not the compilation date), and flags uncommitted changes. Binaries built without the makefile report `dev` as version
-- Create distribution `export GOPATH=~/go/ ; make distribution` and upload the ZIP generated under `bin/*.zip` on GitHub
+- Pushing the tag starts the `Release` GitHub workflow : it runs the checks, then `make distribution`, and publishes all the files on GitHub with their `checksums.txt`. The tag must be the version displayed by `make get-version`, otherwise the workflow fails. The release description contains the section of `CHANGELOG.md` (mandatory), the commits since the last `RELEASE`, and the merged pull requests. `SNAPSHOT` versions are published as pre-releases
 - Change Makefile (increase number, switch back to SNAPSHOT)
 
 
