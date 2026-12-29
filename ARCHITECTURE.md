@@ -18,6 +18,7 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 | `configuration.go` | JSON model, defaults, validation |
 | `listener_udp.go` | UDP loop, MAC extraction and matching |
 | `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |
+| `discovery.go` | Identity of the host, mDNS announcement of the HTTP listener |
 | `sleeper_linux.go`, `sleeper_windows.go`, `sleeper_darwin.go` | Platform contract (below) |
 | `utils_network.go` | Interfaces, magic packet encoding and sending |
 | `utils_system.go` | `executeExternalCommand`, shared by all platforms, and `Execute`: run an external command |
@@ -30,6 +31,14 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 4. `Run` returns once the context is cancelled or `/quit` is called (exit code 0), or, if `ExitIfAnyPortIsAlreadyUsed` is set, when a listener fails (exit code 1). It first closes the UDP sockets and leaves 2 seconds to the ongoing HTTP requests. Commands still waiting for their delay are dropped; running ones are neither interrupted nor awaited.
 
 Only `main` ends the process: listeners return their errors. The configuration belongs to `Daemon` and does not change once it runs. The only remaining globals are `logger`, `colorer` and `Version`. Tests replace `Runner`, the only path to platform code.
+
+## Discovery contract
+
+Off by default. `listenHTTP` starts `announce` once its port is open (only the first HTTP listener is announced), and waits for it on stop, so that the announcement is withdrawn before the process ends. A failure is only a warning. The network and the clock are checked every 10 seconds, to announce the daemon again after a change or a resume.
+
+The service is `_sleep-on-lan._tcp.local`. TXT records, on which clients rely: `txtvers=1`, `id`, `name`, `os`, `version`, `auth` (`none`, `basic`, `key` or `basic,key`). They are public: never add commands or credentials.
+
+`id` is also in `GET /`. Nothing is stored on disk: it is a hash of the short host name and of the lowest manufacturer-assigned MAC address, so it changes if the host is renamed or if this network card is replaced.
 
 ## Platform contract
 
@@ -57,9 +66,13 @@ Any other target fails to compile on exactly these three symbols.
 - **UDP matching is loose.** Bytes 6 to 11 are read, reversed and compared with local MACs. Neither the `FF` header nor the 16 repetitions are checked, so any packet of 12 bytes or more with the right bytes triggers the command.
 - **Only interfaces that have an IP address count**, because `LocalNetworkMap` is keyed by address.
 - **UDP runs only the default command**; HTTP reaches all of them.
-- **A command never runs twice at the same time.** While it is waiting for its delay or running, other triggers for it are dropped, whether they come from UDP or HTTP (which then answers `successful: false`). Different commands do not block each other. A command that never ends can therefore not be triggered again.
+- **A command never runs twice at the same time.** While it is waiting for a configured delay or running, other triggers for it are dropped, whether they come from UDP or HTTP (which then answers `successful: false`). Different commands do not block each other. A command that never ends can therefore not be triggered again.
+- **A requested delay (`?delay=`) never blocks other triggers**: a new one for the same command, UDP included, replaces it. Otherwise, "sleep in 2 hours" would disable `/sleep` for 2 hours. These commands are also dropped if the host was suspended meanwhile (more than one minute between two clock checks), so that a computer woken in the morning does not go back to sleep.
+- **`/cancel` and `/noop` give way to configured operations with the same name**, unlike the other built-in routes, as existing configurations may already use them.
 - **Commands never block the UDP loop**, so packets do not pile up in the socket while one runs.
 - **A packet read after the command has ended still triggers it again.** Many senders emit several packets, a recurring source of "goes back to sleep after waking" reports (#22, #59). `AvoidDualUDPSending` widens the protected window by its delay.
+- `LastOperation` in `GET /` never contains the error, which may include the output of the command.
+- `/wol/:mac` sends to the broadcast address of each local network, unless `BroadcastIP` is set.
 - `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps; `AvoidDualUDPSending` applies to UDP only.
 - `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work. It returns stdout and stderr together, which are logged if the command fails.
-- HTTP listens on all interfaces, has no authentication by default, and uses GET for actions, `/quit` included.
+- HTTP listens on all interfaces, has no authentication by default (`Auth` accepts a login and password, a key in the `Authorization: Bearer` header, or both), and uses GET for actions, `/quit` included.

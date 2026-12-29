@@ -34,14 +34,19 @@ func init() {
 	colorer.SetOutput(colorable.NewColorableStderr())
 }
 
-// Sub-command : generate JSON blank configuration (init)
-func executeCommandGenerateConfiguration(options CommandLineOptions) int {
-	// Prepare new default configuration and associated bytes
+// generateConfiguration returns the default configuration, with a random key.
+// The key is not part of the default values, as nobody would know the one of a daemon started without configuration file
+func generateConfiguration() ([]byte, error) {
 	c := Configuration{}
 	c.InitDefaultConfiguration()
 	c.ApplyDefaults()
+	c.Auth.Key = generateKey()
+	return json.MarshalIndent(c, "", "    ")
+}
 
-	b, err := json.MarshalIndent(c, "", "    ")
+// Sub-command : generate JSON blank configuration (init)
+func executeCommandGenerateConfiguration(options CommandLineOptions) int {
+	b, err := generateConfiguration()
 	if err != nil {
 		logger.Errorf("Can't create JSON content for default content : %v", err)
 	} else {
@@ -57,7 +62,8 @@ func executeCommandGenerateConfiguration(options CommandLineOptions) int {
 			} else {
 				logger.Debugf("Writing default JSON configuration into [" + colorer.Green(options.ConfigurationFileName) + "]")
 
-				file, err := os.OpenFile(options.ConfigurationFileName, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0666)
+				// Only readable by its owner, as it contains the key
+				file, err := os.OpenFile(options.ConfigurationFileName, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0600)
 				if err != nil {
 					logger.Errorf("Can't write file [%s] : %v", colorer.Red(options.ConfigurationFileName), err)
 					return argweave.OS_EXIT_INTERNAL_ERROR

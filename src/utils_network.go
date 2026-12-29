@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 )
 
@@ -104,6 +105,66 @@ func EncodeMagicPacket(macAddr string) (MagicPacket, error) {
 	}
 
 	return MagicPacket(b), nil
+}
+
+// broadcastAddress returns the broadcast address of an IPv4 network, or nil if there is none (IPv6, /31 and /32)
+func broadcastAddress(network *net.IPNet) net.IP {
+	ip := network.IP.To4()
+	ones, bits := network.Mask.Size()
+	if ip == nil || bits != 32 || ones > 30 {
+		return nil
+	}
+	result := make(net.IP, len(ip))
+	for i := range ip {
+		result[i] = ip[i] | ^network.Mask[i]
+	}
+	return result
+}
+
+// localBroadcastAddresses returns the broadcast addresses of all the active local networks
+func localBroadcastAddresses() []string {
+	var result []string
+	for _, inter := range GetInterfaces() {
+		if inter.Flags&net.FlagUp == 0 || inter.Flags&net.FlagBroadcast == 0 || inter.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addresses, _ := inter.Addrs()
+		for _, addr := range addresses {
+			if network, ok := addr.(*net.IPNet); ok {
+				if broadcast := broadcastAddress(network); broadcast != nil && !slices.Contains(result, broadcast.String()) {
+					result = append(result, broadcast.String())
+				}
+			}
+		}
+	}
+	return result
+}
+
+// wakeOnLan sends a magic packet to the given broadcast address or, if empty, on all local networks.
+// In that case, an error is only returned if nothing could be sent
+func wakeOnLan(mac string, broadcastIP string) error {
+	magicPacket, err := EncodeMagicPacket(mac)
+	if err != nil {
+		return err
+	}
+	if broadcastIP != "" {
+		return magicPacket.Wake(broadcastIP)
+	}
+	addresses := localBroadcastAddresses()
+	if len(addresses) == 0 {
+		return errors.New("no local network with a broadcast address")
+	}
+	var errs []error
+	for _, address := range addresses {
+		if err := magicPacket.Wake(address); err != nil {
+			logger.Warningf("Magic packet not sent to [%s] : %v", colorer.Yellow(address), err)
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) == len(addresses) {
+		return errors.Join(errs...)
+	}
+	return nil
 }
 
 func LocalNetworkMap() map[string]string {

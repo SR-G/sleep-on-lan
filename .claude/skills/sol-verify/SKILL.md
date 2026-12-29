@@ -34,12 +34,13 @@ From `src/`:
 W=$(mktemp -d)
 cat > "$W/t.json" <<'JSON'
 {"Listeners":["UDP:19009","HTTP:18009"],"BroadcastIP":"127.0.0.1","ExitIfAnyPortIsAlreadyUsed":true,
- "Commands":[{"Operation":"noop","Command":"true","Default":true,"Type":"external"}]}
+ "Commands":[{"Operation":"test","Command":"true","Default":true,"Type":"external"}]}
 JSON
 go build -o "$W/sol" . && test -s "$W/t.json" && { timeout 30 "$W/sol" -c "$W/t.json" > "$W/run.log" 2>&1 & }
 sleep 1
 curl -si http://127.0.0.1:18009/
-curl -si http://127.0.0.1:18009/noop
+curl -si http://127.0.0.1:18009/noop   # built-in, executes nothing
+curl -si http://127.0.0.1:18009/test
 ```
 
 ## 4. Trigger over UDP

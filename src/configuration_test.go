@@ -196,3 +196,68 @@ func TestLoadConfigurationReturnsAllErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyIsRedacted(t *testing.T) {
+	conf := &Configuration{Auth: AuthConfiguration{Key: "s3cret"}}
+	if dump := fmt.Sprintf("%+v", conf); strings.Contains(dump, "s3cret") || !strings.Contains(dump, "Key:******") {
+		t.Errorf("got %s", dump)
+	}
+}
+
+func TestGeneratedConfiguration(t *testing.T) {
+	keys := make(map[string]bool)
+	for range 2 {
+		content, err := generateConfiguration()
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Join(t.TempDir(), "sol.json")
+		if err := os.WriteFile(name, content, 0600); err != nil {
+			t.Fatal(err)
+		}
+		conf := &Configuration{}
+		conf.InitDefaultConfiguration()
+		if err := conf.Load(name); err != nil {
+			t.Fatal(err)
+		}
+		conf.ApplyDefaults()
+		if problems, err := conf.Validate(); len(problems) != 0 || err != nil {
+			t.Errorf("got problems %q, error %v", problems, err)
+		}
+		if len(conf.Auth.Key) != 16 || conf.Discovery.Active || conf.BroadcastIP != "" {
+			t.Errorf("got %s", content)
+		}
+		keys[conf.Auth.Key] = true
+	}
+	if len(keys) != 2 {
+		t.Error("same key generated twice")
+	}
+}
+
+func TestDiscoveryAndKeyConfiguration(t *testing.T) {
+	tests := []struct {
+		json     string
+		active   bool
+		problems int
+	}{
+		{`{}`, false, 0},
+		{`{"Discovery":{"Active":true}}`, true, 0},
+		{`{"Discovery":{"Active":true},"Listeners":["UDP"]}`, true, 1},
+		{`{"Auth":{"Key":"a b"}}`, false, 1},
+	}
+	for _, test := range tests {
+		conf := &Configuration{}
+		conf.InitDefaultConfiguration()
+		if !conf.Auth.isEmpty() {
+			t.Error("authentication required by default")
+		}
+		if err := json.Unmarshal([]byte(test.json), conf); err != nil {
+			t.Fatal(err)
+		}
+		conf.ApplyDefaults()
+		problems, err := conf.Validate()
+		if conf.Discovery.Active != test.active || len(problems) != test.problems || err != nil {
+			t.Errorf("%s: got active %t, problems %q, error %v", test.json, conf.Discovery.Active, problems, err)
+		}
+	}
+}

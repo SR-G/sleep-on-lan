@@ -44,8 +44,11 @@ wakeonlan 35:78:7a:87:d9:c4 192.168.255.255 // reversed mac address, will trigge
 
 If this HTTP listener is activated, the Sleep-On-Lan process then exposes a few REST services, for example :
 
-<pre>http://127.0.0.1:8009/                               // index page, just shows local IP / mac
+<pre>http://127.0.0.1:8009/                               // index page, shows the host (id, name, system), local IP / mac, commands, pending commands and last executed one
 http://127.0.0.1:8009/sleep                          // remotely sleep this computer through this URL
+http://127.0.0.1:8009/sleep?delay=30m                // same thing, but in 30 minutes
+http://127.0.0.1:8009/cancel                         // drops the commands that are still waiting for their delay
+http://127.0.0.1:8009/noop                           // does nothing, to check that the daemon is reachable and reacts
 http://127.0.0.1:8009/quit                           // sleep-on-lan will be exited
 http://127.0.0.1:8009/wol/c4:d9:87:7a:78:35          // sends a wake-on-lan magic packet on the network to the provided mac address
 http://127.0.0.1:8009/state/local                    // will output the local state of that server, in order to remotely knows if the server is alive or not
@@ -55,6 +58,18 @@ http://127.0.0.1:8009/state/ip/:ip                   // will output the local st
 (all available endpoints are displayed in the logs of the process when it starts)
 
 All endpoints work with or without a trailing slash (`/sleep` and `/sleep/` are the same).
+
+Any command accepts a `delay` (`90s`, `30m`, `1h30m`... up to 24 hours) :
+
+- An invalid delay gives an HTTP status `400`, and nothing is executed.
+- The index page lists the delayed commands under `Pending`, and `/cancel` drops them (the result is `false` if there was nothing to cancel).
+- Triggering the same command again, through HTTP or UDP, replaces the delayed one.
+- Delayed commands are forgotten if the computer is suspended in the meantime, or if the daemon is restarted.
+- Versions older than 2.0.0 ignore this parameter and execute the command immediately.
+
+`/noop` executes nothing, but needs the same authentication as the other endpoints : use it to validate the network, the credentials and the daemon at once.
+
+`LastOperation`, on the index page, contains the last executed command, its start time and its status (`running`, `success` or `failure`). The reason of a failure is only available in the logs.
 
 `/wol/<mac>` returns `true` once the magic packet is sent (which does not prove that the remote host woke up), and `false` if the MAC address is invalid or if the packet could not be sent : the reason is then in the logs. The HTTP status is `200` in both cases.
 
@@ -86,7 +101,11 @@ Content of configuration is as follow (everything is optional / below is the who
   "Listeners" : ["UDP:9", "HTTP:8009" ],
   "Auth" : {
       "Login" : "myusername",
-      "Password" : "mypassword"
+      "Password" : "mypassword",
+      "Key" : "MYSECRETKEY"
+  },
+  "Discovery" : {
+      "Active" : false
   },
   "ExitIfAnyPortIsAlreadyUsed" : false,
   "AvoidDualUDPSending" : {
@@ -114,7 +133,9 @@ If no configuration file is provided, UDP:9 and HTTP:8009 are assumed by default
 
 The REST services are exposed on 0.0.0.0 and are thus accessibles from http://localhost:8009/, http://127.0.0.1:8009/, http://192.168.1.x:8009/ and so on.
 
-Rest service may be secured if needed through an optional `Auth` configuration (a `Basic Auth` is triggered on all REST services as soon as this `Auth` section is defined) : 
+Rest service may be secured if needed through an optional `Auth` configuration, with a key, a login and password, or both (any of them is then accepted). It applies to all REST services, but not to UDP packets. Without it, anybody on the network can use these services and see the configured commands.
+
+With a login and a password (`Basic Auth`) : 
 
 <pre>{
   "Listeners" : ["UDP:9", "HTTP:8009" ],
@@ -131,11 +152,36 @@ Authed REST may still be triggered from a remote host, if needed, through :
 curl http://myusername:mypassword@<IP>:<HTTP PORT>/sleep
 ```
 
+With a key (simpler, and the one to use for sleep-on-lan-companion) :
+
+<pre>{
+  "Listeners" : ["UDP:9", "HTTP:8009" ],
+  "Auth" : {
+      "Key" : "MYSECRETKEY"
+  }
+}
+</pre>
+
+The key is sent in an additional HTTP header, and is never accepted in the URL :
+
+```
+curl -H "Authorization: Bearer MYSECRETKEY" http://<IP>:<HTTP PORT>/sleep
+```
+
+`sol generate-configuration` generates a random key. HTTP is not encrypted : credentials may be read by somebody able to capture the network traffic, so only use this on a trusted network.
+
 Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis (by adding a `?format=JSON` to the request, one would retrieve a JSON result). JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
 
 **LogLevel** defines the log level to use. Available values are NONE|OFF, DEBUG, INFO, WARN|WARNING, ERROR. Logs are just written to the stderr output. An error that prevents the daemon from starting, or that stops it, is always written, even with `OFF`.
 
-**BroadcastIP** defines the broadcast IP used by the /wol service. By default the IP used is 192.168.255.255 (local network range).
+**BroadcastIP** defines the broadcast IP used by the /wol service. By default (or if empty), the packet is sent to the broadcast address of each local network.
+
+**Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed.
+
+- Everybody on the network can read what is announced : name and identifier of the host, system, version, HTTP port, and type of authentication (never the commands, nor the credentials).
+- UDP port `5353` has to be allowed by the firewall.
+- Only computers of the same local network see it : it usually does not go through routers, VLANs or VPNs.
+- To check it under linux : `avahi-browse -rt _sleep-on-lan._tcp`
 
 **ExitIfAnyPortIsAlreadyUsed** if `true`, the daemon will stop if any port can't be started, whereas if `false` (which is the default), it will continue to start (you may be willing the daemon to be running even if one listener is not startable). When stopped for that reason, the exit code is `1` (whereas it is `0` after `/quit`, `Ctrl+C` or a `SIGTERM`).
 
@@ -153,7 +199,7 @@ Default output from REST command is `XML` but may be switched from a configurati
 
 An invalid delay (including an empty or negative one) is replaced by the default one : an error is logged at startup but the daemon still starts. Use `0s` for no delay. This also applies to `DelayBeforeCommands`, whose default delay is 500ms.
 
-Even when `AvoidDualUDPSending` is not active, a command is never executed twice at the same time : while it is waiting for its delay or still running, any other request for the same command (through UDP or HTTP) is ignored. Through HTTP, the result is then `false` instead of `true`.
+Even when `AvoidDualUDPSending` is not active, a command is never executed twice at the same time : while it is waiting for its delay or still running, any other request for the same command (through UDP or HTTP) is ignored (except if it is waiting for a requested `?delay=`, which is then replaced). Through HTTP, the result is then `false` instead of `true`.
 
 **Commands** defines the available commands.
 
@@ -162,7 +208,7 @@ By default, a sleep command is defined on all platforms (through `systemctl susp
 You may customize / override this behavior, or add new commands (that will then be available under `http://<IP>:<HTTP PORT>/<operation>` if a HTTP listener is defined), if needed.
 
 Each command has 4 attributes :
-- "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise an error is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is). An error is also logged if the name is empty, contains `:` or `*` (these are wildcards : other URLs may then execute the command), or starts or ends with `/`
+- "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise an error is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is). A command named `cancel` or `noop` is available, but replaces the corresponding built-in route. An error is also logged if the name is empty, contains `:` or `*` (these are wildcards : other URLs may then execute the command), or starts or ends with `/`
 - "Type" : the type of the operation, either "external" (by default, for remote execution) or "internal-dll" (on windows, to trigger a sleep  through a DLL API call)
 - "Default" : true or false. Default command will be executed when UDP magic packets are received. If only one command is defined, it will automatically be the default one. With several commands, exactly one should be the default : otherwise an error is logged at startup, and UDP packets trigger the first default one (or nothing if there is none)
 - "Command" : for external commands, the exact command that has to be executed (see examples below). May have to contain full path on windows.
@@ -377,7 +423,7 @@ OPTIONS:
 
 ### Generate a default configuration
 
-Just launch either `sol generate-configuration` (console output) or `sol --config sol-default.json generate-configuration` to generate a valid default configuration (the same ones than what is applied if no external configuration is applied). Remember that to use that file (once generated and updated), you have either to name it exactly like the binary name + JSON extension (probably `sol.json`), or to specify a specific path with the `--config` command line configuration parameter.
+Just launch either `sol generate-configuration` (console output) or `sol --config sol-default.json generate-configuration` to generate a valid default configuration (the same ones than what is applied if no external configuration is applied, except for the randomly generated `Key` : HTTP requests then need it, remove it if you do not want any authentication). When written on disk, the file is only readable by its owner, because of this key : the daemon has to be allowed to read it. Remember that to use that file (once generated and updated), you have either to name it exactly like the binary name + JSON extension (probably `sol.json`), or to specify a specific path with the `--config` command line configuration parameter.
 
 ```
 {
@@ -386,7 +432,7 @@ Just launch either `sol generate-configuration` (console output) or `sol --confi
         "HTTP:8009"
     ],
     "LogLevel": "INFO",
-    "BroadcastIP": "192.168.255.255",
+    "BroadcastIP": "",
     "ExitIfAnyPortIsAlreadyUsed": false,
     "Commands": [
         {
@@ -398,7 +444,8 @@ Just launch either `sol generate-configuration` (console output) or `sol --confi
     ],
     "Auth": {
         "Login": "",
-        "Password": ""
+        "Password": "",
+        "Key": "Q7M2XK4TB6ZPA3WD"
     },
     "HTTPOutput": "XML",
     "AvoidDualUDPSending": {
@@ -408,6 +455,9 @@ Just launch either `sol generate-configuration` (console output) or `sol --confi
     "DelayBeforeCommands": {
         "Active": true,
         "Delay": "500ms"
+    },
+    "Discovery": {
+        "Active": false
     }
 }
 ```
@@ -513,4 +563,4 @@ git push origin v${VERSION}
 - [ ] Fully replace colored logging witgh slog features, maybe [tint](https://github.com/lmittmann/tint)
 - [x] Replace flaggy with [argweave](https://github.com/SR-G/argweave)
 - [ ] Implement IPv6
-- [ ] Expose endpoints for sleep-on-lan-companion
+- [x] Expose endpoints for sleep-on-lan-companion

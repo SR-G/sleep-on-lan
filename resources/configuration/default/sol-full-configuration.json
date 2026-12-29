@@ -4,7 +4,7 @@
         "HTTP:8009"
     ],
     "LogLevel": "INFO",
-    "BroadcastIP": "192.168.255.255",
+    "BroadcastIP": "",
     "ExitIfAnyPortIsAlreadyUsed": false,
     "Commands": [
         {
@@ -16,7 +16,11 @@
     ],
     "Auth": {
         "Login": "",
-        "Password": ""
+        "Password": "",
+        "Key": ""
+    },
+    "Discovery": {
+        "Active": false
     },
     "HTTPOutput": "XML",
     "AvoidDualUDPSending": {

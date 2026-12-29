@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,17 +21,67 @@ type platformRunner struct{}
 
 func (platformRunner) Run(command CommandConfiguration) error { return ExecuteCommand(command) }
 
+const (
+	OPERATION_STATUS_RUNNING = "running"
+	OPERATION_STATUS_SUCCESS = "success"
+	OPERATION_STATUS_FAILURE = "failure"
+)
+
+const (
+	MAX_REQUESTED_DELAY = 24 * time.Hour
+
+	// While a requested delay is running, or the daemon is announced, the clock is checked at this period in order to detect that the host was suspended
+	RESUME_CHECK_PERIOD = 10 * time.Second
+	// Longer than any reasonable scheduling delay between two checks
+	RESUME_THRESHOLD = time.Minute
+)
+
+var errHostResumed = errors.New("the computer was suspended in the meantime")
+
+// execution is a command that is waiting for its delay, or running
+type execution struct {
+	due       time.Time
+	requested bool // the delay was explicitly requested, and is not one of the configuration
+	running   bool
+	cancel    context.CancelFunc // only has an effect while waiting
+}
+
+// LastOperation is the most recently started command. The error is only available in the logs, as it may contain the output of the command
+type LastOperation struct {
+	Operation string
+	Time      time.Time // start of the command
+	Status    string
+}
+
+// PendingOperation is a command waiting for a requested delay
+type PendingOperation struct {
+	Operation string
+	Due       time.Time
+}
+
 // Daemon owns the listeners and the execution of the commands. The configuration must not be changed once the daemon is running
 type Daemon struct {
-	conf   Configuration
-	runner Runner
+	conf     Configuration
+	runner   Runner
+	identity Identity
+	now      func() time.Time // wall clock (see wallClock), replaced in tests
 
-	inProgress sync.Map // indexes (in conf.Commands) of the commands that are waiting for their delay, or running
+	announced atomic.Bool // only one HTTP listener is announced
+
+	mutex      sync.Mutex         // protects what follows
+	executions map[int]*execution // by index in conf.Commands
+	last       *LastOperation     // nil until a command has been started
 }
 
 func NewDaemon(conf Configuration, runner Runner) *Daemon {
-	return &Daemon{conf: conf, runner: runner}
+	return &Daemon{conf: conf, runner: runner, identity: localIdentity(), now: wallClock, executions: make(map[int]*execution)}
 }
+
+// wallClock returns the current time without its monotonic part, which may not progress while the host is suspended
+func wallClock() time.Time { return time.Now().Round(0) }
+
+// hasResumed tells if the host was suspended between two consecutive checks, made every RESUME_CHECK_PERIOD at most
+func hasResumed(previous, now time.Time) bool { return now.Sub(previous) > RESUME_THRESHOLD }
 
 // Run starts the listeners and blocks until ctx is cancelled or /quit is called (nil is then returned),
 // or until a listener fails while ExitIfAnyPortIsAlreadyUsed is set (its error is then returned).
@@ -82,13 +135,18 @@ func (d *Daemon) listen(ctx context.Context, quit func(), listener ListenerConfi
 // Trigger starts the first command having this operation name, after DelayBeforeCommands (if active).
 // It never blocks, and returns false if nothing has been started
 func (d *Daemon) Trigger(ctx context.Context, operation string) bool {
+	return d.TriggerAfter(ctx, operation, 0)
+}
+
+// TriggerAfter is the same as Trigger, with a requested delay. DelayBeforeCommands remains the minimum
+func (d *Daemon) TriggerAfter(ctx context.Context, operation string, requestedDelay time.Duration) bool {
 	var delay time.Duration
 	if d.conf.DelayBeforeCommands.Active {
 		delay = d.conf.DelayBeforeCommands.Delay.Duration
 	}
 	for idx, command := range d.conf.Commands {
 		if command.Operation == operation {
-			return d.start(ctx, idx, delay)
+			return d.start(ctx, idx, max(delay, requestedDelay), requestedDelay > delay)
 		}
 	}
 	logger.Warningf("No command found for operation [%s]", colorer.Yellow(operation))
@@ -104,39 +162,154 @@ func (d *Daemon) TriggerDefault(ctx context.Context) bool {
 	}
 	for idx, command := range d.conf.Commands {
 		if command.IsDefault {
-			return d.start(ctx, idx, delay)
+			return d.start(ctx, idx, delay, false)
 		}
 	}
 	logger.Warningf("No default command found")
 	return false
 }
 
-// start executes a command in the background, unless the same one is already waiting or running
-func (d *Daemon) start(ctx context.Context, idx int, delay time.Duration) bool {
+// CancelPending drops all the commands that are still waiting for their delay, and returns false if there was none
+func (d *Daemon) CancelPending() bool {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	cancelled := false
+	for idx, current := range d.executions {
+		if !current.running {
+			current.cancel()
+			delete(d.executions, idx)
+			cancelled = true
+		}
+	}
+	return cancelled
+}
+
+// Pending lists the commands waiting for a requested delay, the first ones to be executed coming first
+func (d *Daemon) Pending() []PendingOperation {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	var pending []PendingOperation
+	for idx, current := range d.executions {
+		if current.requested && !current.running {
+			pending = append(pending, PendingOperation{Operation: d.conf.Commands[idx].Operation, Due: current.due})
+		}
+	}
+	slices.SortFunc(pending, func(a, b PendingOperation) int { return a.Due.Compare(b.Due) })
+	return pending
+}
+
+// Last returns the most recently started command, or nil if there is none
+func (d *Daemon) Last() *LastOperation {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	if d.last == nil {
+		return nil
+	}
+	last := *d.last
+	return &last
+}
+
+// start executes a command in the background, unless the same one is already waiting or running.
+// A command waiting for a requested delay is however replaced, as it would otherwise block all other triggers for a long time
+func (d *Daemon) start(ctx context.Context, idx int, delay time.Duration, requested bool) bool {
 	command := d.conf.Commands[idx]
-	if _, alreadyInProgress := d.inProgress.LoadOrStore(idx, true); alreadyInProgress {
-		logger.Infof("Operation [%s] is already awaiting or running, ignoring this trigger", colorer.Yellow(command.Operation))
-		return false
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	if current := d.executions[idx]; current != nil {
+		if current.running || !current.requested {
+			logger.Infof("Operation [%s] is already awaiting or running, ignoring this trigger", colorer.Yellow(command.Operation))
+			return false
+		}
+		logger.Infof("Operation [%s] was planned at [%s], it is replaced by this trigger", colorer.Yellow(command.Operation), current.due.Format(time.RFC3339))
+		current.cancel()
 	}
 
 	logger.Infof("Executing [%s], default [%s], with preliminary delay of [%s]", colorer.Green(command.Operation), colorer.Green(strconv.FormatBool(command.IsDefault)), colorer.Green(delay))
+	waitCtx, cancel := context.WithCancel(ctx)
+	current := &execution{due: d.now().Add(delay), requested: requested, cancel: cancel}
+	d.executions[idx] = current
 	go func() {
-		defer d.inProgress.Delete(idx)
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-		case <-timer.C:
+		defer cancel()
+		var err error
+		if requested {
+			err = d.waitUntil(waitCtx, current.due)
+		} else {
+			err = wait(waitCtx, delay)
 		}
-		if ctx.Err() != nil {
-			logger.Infof("Operation [%s] not executed, as the daemon is stopping", colorer.Yellow(command.Operation))
+		last := d.markRunning(waitCtx, idx, current, err)
+		if last == nil {
+			if ctx.Err() != nil {
+				err = errors.New("the daemon is stopping")
+			} else if err == nil || errors.Is(err, context.Canceled) {
+				err = errors.New("it was cancelled or replaced")
+			}
+			logger.Infof("Operation [%s] not executed : %v", colorer.Yellow(command.Operation), err)
 			return
 		}
-		if err := d.runner.Run(command); err != nil {
+		err = d.runner.Run(command)
+		d.markEnded(idx, last, err)
+		if err != nil {
 			logger.Errorf("Can't execute command for operation [%s] : %v", colorer.Red(command.Operation), err)
 		} else {
 			logger.Infof("Command correctly executed")
 		}
 	}()
 	return true
+}
+
+// markRunning is called once the delay has ended. It returns nil if the command must not be executed (cancelled, or waitErr is set).
+// The check and the change of state are done together : from then on, the command can no longer be cancelled or replaced
+func (d *Daemon) markRunning(waitCtx context.Context, idx int, current *execution, waitErr error) *LastOperation {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	if waitErr != nil || waitCtx.Err() != nil {
+		// Another execution may already have taken its place
+		if d.executions[idx] == current {
+			delete(d.executions, idx)
+		}
+		return nil
+	}
+	current.running = true
+	d.last = &LastOperation{Operation: d.conf.Commands[idx].Operation, Time: d.now(), Status: OPERATION_STATUS_RUNNING}
+	return d.last
+}
+
+func (d *Daemon) markEnded(idx int, last *LastOperation, err error) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	delete(d.executions, idx)
+	last.Status = OPERATION_STATUS_SUCCESS
+	if err != nil {
+		last.Status = OPERATION_STATUS_FAILURE
+	}
+}
+
+func wait(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// waitUntil fails if the host was suspended before the due time : a computer woken up in the morning must not go back to sleep
+// because of a request made the evening before
+func (d *Daemon) waitUntil(ctx context.Context, due time.Time) error {
+	previous := d.now()
+	for {
+		if err := wait(ctx, min(max(due.Sub(previous), 0), RESUME_CHECK_PERIOD)); err != nil {
+			return err
+		}
+		now := d.now()
+		if hasResumed(previous, now) {
+			return errHostResumed
+		}
+		if !now.Before(due) {
+			return nil
+		}
+		previous = now
+	}
 }

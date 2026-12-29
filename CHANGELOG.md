@@ -12,11 +12,18 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - Existing `sol.json` files remain valid.
 - Windows 10 / Windows Server 2016 or later is now needed, due to the upgrade of the `go` toolchain.
 - When the daemon can't start (configuration errors, or port already used with `ExitIfAnyPortIsAlreadyUsed`), the exit code is no longer `0`.
+- Configurations created by `generate-configuration` now contain a random key, which HTTP requests then need. Existing files, and daemons without configuration file, are not concerned.
+- `BroadcastIP` is now empty by default : `/wol/<mac>` uses the broadcast address of each local network, instead of `192.168.255.255`, which does not work on most of them. If your `sol.json` contains this value, empty it to benefit from this.
 - `/state/ip/<ip>` returns `unknown` instead of `offline` when the ping can't be sent (missing rights, for example).
 
 ### New
 
 - Experimental macOS support, for Apple Silicon and Intel : please report on [#78](https://github.com/SR-G/sleep-on-lan/issues/78) whether it works for you.
+- Optional authentication with a simple key (`Auth.Key`), sent in the `Authorization: Bearer <key>` header.
+- Optional discovery (`Discovery.Active`, off by default) : the daemon announces itself on the local network through mDNS, for sleep-on-lan-companion.
+- Delayed commands (`/sleep?delay=30m`), that can be dropped with `/cancel`.
+- `/noop` endpoint, which executes nothing, to check that a daemon is reachable and reacts.
+- The index page also displays the identifier, name and system of the host, the pending commands, and the last executed command with its status.
 - Binary for 32-bit x86 Linux ([#55](https://github.com/SR-G/sleep-on-lan/issues/55)).
 - HTTP endpoints work with or without a trailing slash (`/sleep` and `/sleep/`).
 - `/wol/<mac>` also accepts MAC addresses written with dashes (`aa-bb-cc-dd-ee-ff`).

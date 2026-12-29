@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/xml"
 	"fmt"
+	"net"
 	"net/http"
+	"runtime"
+	"slices"
 
 	// "os"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -61,9 +66,33 @@ type RestResult struct {
 	Version              string   `xml:"version,omitempty"`
 	CompilationTimestamp string   `xml:"compilation-timestamp,omitempty"`
 	Commit               string   `xml:"commit,omitempty"`
+	Id                   string   `xml:"id"`
+	Hostname             string   `xml:"hostname"`
+	Os                   string   `xml:"os"`
 	Hosts                RestResultHosts
 	Listeners            RestResultListeners
 	Commands             RestResultCommands
+	Pending              RestResultPending
+	LastOperation        *RestResultLastOperation `json:",omitempty"` // nil until a command has been started
+}
+
+// RestResultPending contains the commands waiting for a requested delay
+type RestResultPending struct {
+	XMLName    xml.Name `xml:"pending" json:"-"`
+	Operations []RestResultPendingOperation
+}
+
+type RestResultPendingOperation struct {
+	XMLName   xml.Name `xml:"operation" json:"-"`
+	Operation string   `xml:"operation,attr"`
+	Due       string   `xml:"due,attr"`
+}
+
+type RestResultLastOperation struct {
+	XMLName   xml.Name `xml:"last-operation" json:"-"`
+	Operation string   `xml:"operation,attr"`
+	Time      string   `xml:"time,attr"`
+	Status    string   `xml:"status,attr"`
 }
 
 type RestOperationResult struct {
@@ -90,6 +119,13 @@ const (
 	ROUTE_WOL                = "wol/:mac"
 )
 
+// Built-in routes that, unlike the previous ones, never replace a configured command having the same name :
+// existing configurations may already use these names
+const (
+	ROUTE_CANCEL = "cancel"
+	ROUTE_NOOP   = "noop"
+)
+
 type RestStateResult struct {
 	XMLName xml.Name `xml:"result" json:"-"`
 	State   string   `xml:"state"`
@@ -110,6 +146,8 @@ func findOperationConflicts(commands []CommandConfiguration) []string {
 		case ROUTE_QUIT, ROUTE_STATE_LOCAL, ROUTE_STATE_LOCAL_ONLINE, ROUTE_STATE_IP, ROUTE_WOL:
 			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] has the same name as a built-in route, command [%s] won't be available through HTTP", operation, command.Command))
 			continue
+		case ROUTE_CANCEL, ROUTE_NOOP:
+			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] has the same name as a built-in route, which is thus not available (command [%s] is)", operation, command.Command))
 		}
 		if seen[operation] {
 			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] is defined several times, command [%s] won't be available through HTTP (only the first one is)", operation, command.Command))
@@ -176,6 +214,55 @@ func pingIp(ip string) *RestStateResult {
 	return result
 }
 
+// accepts checks the "Authorization" header, the only place where credentials are read : in a URL, a key would end up in logs and histories
+func (a AuthConfiguration) accepts(request *http.Request) bool {
+	equal := func(received, expected string) bool {
+		return subtle.ConstantTimeCompare([]byte(received), []byte(expected)) == 1
+	}
+	if a.hasKey() {
+		scheme, key, _ := strings.Cut(request.Header.Get(echo.HeaderAuthorization), " ")
+		if strings.EqualFold(scheme, "Bearer") && equal(strings.TrimSpace(key), a.Key) {
+			return true
+		}
+	}
+	// Without this check, empty credentials would be accepted when only a key is defined
+	if a.hasBasic() {
+		login, password, ok := request.BasicAuth()
+		return ok && equal(login, a.Login) && equal(password, a.Password)
+	}
+	return false
+}
+
+// authenticate is the middleware refusing the requests without valid credentials
+func (a AuthConfiguration) authenticate(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if a.accepts(c.Request()) {
+			return next(c)
+		}
+		// Basic is needed for browsers to display their login box
+		if a.hasBasic() {
+			c.Response().Header().Add(echo.HeaderWWWAuthenticate, `Basic realm="Restricted"`)
+		}
+		if a.hasKey() {
+			c.Response().Header().Add(echo.HeaderWWWAuthenticate, `Bearer realm="Restricted"`)
+		}
+		return echo.ErrUnauthorized
+	}
+}
+
+// requestedDelay reads the optional "delay" parameter, 0 if there is none
+func requestedDelay(c *echo.Context) (time.Duration, error) {
+	if !c.QueryParams().Has("delay") {
+		return 0, nil
+	}
+	value := c.QueryParam("delay")
+	delay, err := time.ParseDuration(value)
+	if err != nil || delay < 0 || delay > MAX_REQUESTED_DELAY {
+		return 0, fmt.Errorf("invalid delay [%s], expected is a duration like 90s or 1h30m, up to %s", value, MAX_REQUESTED_DELAY)
+	}
+	return delay, nil
+}
+
 // newHTTPHandler registers all routes. ctx is the one of the daemon (and not of a request), quit stops the daemon
 func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	e := echo.New()
@@ -188,12 +275,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	// e.Use(middleware.Gzip())
 
 	if !d.conf.Auth.isEmpty() {
-		e.Use(middleware.BasicAuth(func(c *echo.Context, username, password string) (bool, error) {
-			if username == d.conf.Auth.Login && password == d.conf.Auth.Password {
-				return true, nil
-			}
-			return false, nil
-		}))
+		e.Use(d.conf.Auth.authenticate)
 	}
 
 	dumpRoute("")
@@ -205,6 +287,9 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		if Version.CompilationTimestamp != "" {
 			result.CompilationTimestamp = Version.CompilationTimestamp
 		}
+		result.Id = d.identity.Id
+		result.Hostname = d.identity.Hostname
+		result.Os = runtime.GOOS
 		result.Hosts = RestResultHosts{}
 		result.Listeners = RestResultListeners{}
 		result.Commands = RestResultCommands{}
@@ -226,6 +311,13 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 			result.Commands.Commands = append(result.Commands.Commands, RestResultCommandConfiguration{Type: commandConfiguration.CommandType, Operation: commandConfiguration.Operation, Command: commandConfiguration.Command, IsDefault: commandConfiguration.IsDefault})
 		}
 
+		for _, pending := range d.Pending() {
+			result.Pending.Operations = append(result.Pending.Operations, RestResultPendingOperation{Operation: pending.Operation, Due: pending.Due.Format(time.RFC3339)})
+		}
+		if last := d.Last(); last != nil {
+			result.LastOperation = &RestResultLastOperation{Operation: last.Operation, Time: last.Time.Format(time.RFC3339), Status: last.Status}
+		}
+
 		return d.renderResult(c, http.StatusOK, result)
 	})
 
@@ -235,11 +327,38 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		e.GET("/"+command.Operation, func(c *echo.Context) error {
 			// Not from the URL : an operation may itself contain a "/"
 			operation := command.Operation
+			delay, err := requestedDelay(c)
+			if err != nil {
+				// Never executed immediately instead
+				logger.Errorf("Operation [%s] not executed : %v", colorer.Red(operation), err)
+				return d.renderResult(c, http.StatusBadRequest, &RestOperationResult{Operation: operation, Result: false})
+			}
 			result := &RestOperationResult{
 				Operation: operation,
-				Result:    d.Trigger(ctx, operation),
+				Result:    d.TriggerAfter(ctx, operation, delay),
 			}
 			return d.renderResult(c, http.StatusOK, result)
+		})
+	}
+
+	hasOperation := func(name string) bool {
+		return slices.ContainsFunc(d.conf.Commands, func(command CommandConfiguration) bool { return command.Operation == name })
+	}
+
+	if !hasOperation(ROUTE_CANCEL) {
+		dumpRoute(ROUTE_CANCEL)
+		e.GET("/"+ROUTE_CANCEL, func(c *echo.Context) error {
+			logger.Infof("Cancel command triggered")
+			return d.renderResult(c, http.StatusOK, &RestOperationResult{Operation: ROUTE_CANCEL, Result: d.CancelPending()})
+		})
+	}
+
+	// Allows to check that the daemon is reachable, accepts the credentials and reacts, without executing anything
+	if !hasOperation(ROUTE_NOOP) {
+		dumpRoute(ROUTE_NOOP)
+		e.GET("/"+ROUTE_NOOP, func(c *echo.Context) error {
+			logger.Infof("Noop command triggered from [%s], nothing to execute", colorer.Green(c.Request().RemoteAddr))
+			return d.renderResult(c, http.StatusOK, &RestOperationResult{Operation: ROUTE_NOOP, Result: true})
 		})
 	}
 
@@ -289,10 +408,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	e.GET("/"+ROUTE_WOL, func(c *echo.Context) error {
 		mac := c.Param("mac")
 		logger.Infof("Now sending wol magic packet to MAC address [" + mac + "]")
-		magicPacket, err := EncodeMagicPacket(mac)
-		if err == nil {
-			err = magicPacket.Wake(d.conf.BroadcastIP)
-		}
+		err := wakeOnLan(mac, d.conf.BroadcastIP)
 		if err != nil {
 			logger.Errorf("Error while sending magic packet to MAC address [%s] : %v", colorer.Red(mac), err)
 		}
@@ -308,10 +424,16 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 
 func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int) error {
 	if d.conf.Auth.isEmpty() {
-		logger.Infof("HTTP starting on port [" + colorer.Green(strconv.Itoa(port)) + "], without auth")
+		logger.Infof("HTTP starting on port [%s], without auth", colorer.Green(port))
 	} else {
-		logger.Infof("HTTP starting on port [" + colorer.Green(strconv.Itoa(port)) + "], with auth activated : login [" + d.conf.Auth.Login + "], password [" + strings.Repeat("*", len(d.conf.Auth.Password)) + "]")
+		logger.Infof("HTTP starting on port [%s], with auth activated [%s] : %s", colorer.Green(port), colorer.Green(d.conf.Auth.modes()), d.conf.Auth)
 	}
+
+	// The announcement has to be withdrawn before the end of the process, or if the server fails
+	ctx, cancel := context.WithCancel(ctx)
+	var announcer sync.WaitGroup
+	defer announcer.Wait()
+	defer cancel()
 
 	// Not e.Start() : it handles SIGINT / SIGTERM by itself, whereas this is up to main()
 	server := echo.StartConfig{
@@ -319,6 +441,12 @@ func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int) error {
 		HideBanner:      true,
 		HidePort:        true,
 		GracefulTimeout: HTTP_SHUTDOWN_TIMEOUT,
+		// Only called once the port is really open
+		ListenerAddrFunc: func(addr net.Addr) {
+			if tcpAddr, ok := addr.(*net.TCPAddr); ok {
+				announcer.Go(func() { d.announce(ctx, tcpAddr.Port) })
+			}
+		},
 		OnShutdownError: func(err error) { logger.Warningf("Some HTTP requests were interrupted : %v", err) },
 	}
 	return server.Start(ctx, d.newHTTPHandler(ctx, quit))

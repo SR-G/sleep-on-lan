@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,18 +11,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type Configuration struct {
 	Listeners                  []string // what is read from the sol.json configuration file
 	LogLevel                   string
-	BroadcastIP                string
+	BroadcastIP                string // empty for the broadcast addresses of all local networks
 	ExitIfAnyPortIsAlreadyUsed bool
 	Commands                   []CommandConfiguration // the various defined commands. Will be enhanded with default operation if empty from configuration
 	Auth                       AuthConfiguration      // optional
 	HTTPOutput                 string
 	AvoidDualUDPSending        AvoidDualUDPSendingConfiguration
 	DelayBeforeCommands        DelayBeforeCommandsConfiguration
+	Discovery                  DiscoveryConfiguration
 
 	listenersConfiguration []ListenerConfiguration // converted from Listeners by ApplyDefaults (= internal representation, not an external configuration)
 }
@@ -67,19 +70,47 @@ type DelayBeforeCommandsConfiguration struct {
 	Delay  Duration `json:"Delay"`
 }
 
+type DiscoveryConfiguration struct {
+	Active bool `json:"Active"`
+}
+
+// AuthConfiguration : if both a login / password and a key are defined, any of them is accepted
 type AuthConfiguration struct {
 	Login    string `json:"Login"`
 	Password string `json:"Password"`
+	Key      string `json:"Key"` // expected in the "Authorization: Bearer <key>" header
 }
 
-func (a AuthConfiguration) isEmpty() bool {
-	return a.Login == "" && a.Password == ""
+func (a AuthConfiguration) hasBasic() bool { return a.Login != "" || a.Password != "" }
+
+func (a AuthConfiguration) hasKey() bool { return a.Key != "" }
+
+func (a AuthConfiguration) isEmpty() bool { return !a.hasBasic() && !a.hasKey() }
+
+// modes describes the accepted authentications, without any secret
+func (a AuthConfiguration) modes() string {
+	switch {
+	case a.hasBasic() && a.hasKey():
+		return AUTH_MODE_BASIC + "," + AUTH_MODE_KEY
+	case a.hasBasic():
+		return AUTH_MODE_BASIC
+	case a.hasKey():
+		return AUTH_MODE_KEY
+	}
+	return AUTH_MODE_NONE
 }
 
-// String hides the password (same length) whenever the configuration is logged
+// String hides the password and the key (same length) whenever the configuration is logged
 func (a AuthConfiguration) String() string {
-	return "{Login:" + a.Login + " Password:" + strings.Repeat("*", len(a.Password)) + "}"
+	result := "{Login:" + a.Login + " Password:" + strings.Repeat("*", len(a.Password))
+	if a.hasKey() {
+		result += " Key:" + strings.Repeat("*", len(a.Key))
+	}
+	return result + "}"
 }
+
+// generateKey returns a random key (80 bits), short enough to be typed by hand
+func generateKey() string { return rand.Text()[:16] }
 
 type CommandConfiguration struct {
 	Operation   string `json:"Operation"`
@@ -97,7 +128,6 @@ type ListenerConfiguration struct {
 func (conf *Configuration) InitDefaultConfiguration() {
 	conf.Listeners = []string{LISTENER_UDP + ":" + strconv.Itoa(DEFAULT_PORT_UDP), LISTENER_HTTP + ":" + strconv.Itoa(DEFAULT_PORT_HTTP)}
 	conf.LogLevel = "INFO"
-	conf.BroadcastIP = "192.168.255.255"
 	conf.HTTPOutput = "XML"
 	conf.ExitIfAnyPortIsAlreadyUsed = false
 	conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: false, Delay: Duration{Duration: 100 * time.Millisecond}}
@@ -214,9 +244,15 @@ func (conf *Configuration) Validate() (problems []string, err error) {
 		}
 	}
 
-	// Operation names are only used by HTTP
+	if strings.ContainsFunc(conf.Auth.Key, unicode.IsSpace) {
+		problems = append(problems, "the authentication key contains spaces, requests using it may be refused")
+	}
+
 	if slices.ContainsFunc(conf.listenersConfiguration, func(l ListenerConfiguration) bool { return l.nature == LISTENER_HTTP }) {
+		// Operation names are only used by HTTP
 		problems = append(problems, findOperationConflicts(conf.Commands)...)
+	} else if conf.Discovery.Active {
+		problems = append(problems, "discovery is active but there is no HTTP listener, the daemon won't be announced")
 	}
 
 	var defaults []string
@@ -257,5 +293,11 @@ func (conf *Configuration) logSettings() {
 		logger.Infof("Extra delay before commands is activated, delay is [%s]", colorer.Green(conf.DelayBeforeCommands.Delay))
 	} else {
 		logger.Debugf("Extra delay before commands not activated")
+	}
+
+	if conf.Discovery.Active {
+		logger.Infof("Discovery is activated, the daemon will be announced on the local network")
+	} else {
+		logger.Infof("Discovery is not activated, the daemon won't be announced on the local network")
 	}
 }

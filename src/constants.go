@@ -8,6 +8,10 @@ const (
 	DEFAULT_COMMAND_HIBERNATE = "hibernate" // windows only
 	DEFAULT_COMMAND_SHUTDOWN  = "shutdown"  // windows only
 
+	AUTH_MODE_NONE  = "none"
+	AUTH_MODE_BASIC = "basic"
+	AUTH_MODE_KEY   = "key"
+
 	LISTENER_UDP  = "UDP"
 	LISTENER_HTTP = "HTTP"
 
