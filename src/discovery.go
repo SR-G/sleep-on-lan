@@ -3,12 +3,14 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,19 +21,53 @@ import (
 // DISCOVERY_SERVICE_TYPE is the DNS-SD service searched by the clients (sleep-on-lan-companion)
 const DISCOVERY_SERVICE_TYPE = "_sleep-on-lan._tcp"
 
-// A DNS label is limited to 63 bytes, and also contains the beginning of the identifier
-const maxAnnouncedHostname = 50
+const (
+	MAX_ID_LENGTH = 32
 
-// Identity allows clients to recognize a host, even if its IP changes
+	// A DNS label is limited to 63 bytes. The name of the announcement contains both the host name and the identifier
+	maxAnnouncedHostname = 50
+	maxInstanceHostname  = 63 - MAX_ID_LENGTH - len(" ()")
+)
+
+// Also used in a DNS name
+var validId = regexp.MustCompile(fmt.Sprintf(`^[A-Za-z0-9][A-Za-z0-9_-]{0,%d}$`, MAX_ID_LENGTH-1))
+
+// Identity allows clients to recognize a host, even if its IP or its name changes
 type Identity struct {
 	Id       string
 	Hostname string
 }
 
-// newIdentity computes a stable identifier, as nothing is stored on disk.
-// It relies on the lowest MAC address assigned by a manufacturer : the other ones (docker, random WiFi addresses...) may change at any time.
+// newIdentity uses the configured identifier if there is a valid one, the identifier of the operating system otherwise,
+// and at last the host name and a MAC address
+func newIdentity(configuredId, machineId, hostname string, addresses []net.HardwareAddr) Identity {
+	// Without the domain, which may depend on the current network
+	name, _, _ := strings.Cut(hostname, ".")
+	id := configuredId
+	if !validId.MatchString(id) {
+		if id = hashMachineId(machineId); id == "" {
+			id = hashNetworkIdentity(name, addresses)
+		}
+	}
+	return Identity{Id: id, Hostname: cmp.Or(name, "unknown")}
+}
+
+// hashMachineId returns an empty string if the identifier is not usable (a container may have none, for example).
+// The identifier of the system must not be exposed on the network, hence the hash which is specific to this program (see machine-id(5))
+func hashMachineId(machineId string) string {
+	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(machineId), "-", ""))
+	content, err := hex.DecodeString(normalized)
+	if err != nil || len(content) != 16 || strings.Count(normalized, normalized[:1]) == len(normalized) {
+		return ""
+	}
+	mac := hmac.New(sha256.New, content)
+	mac.Write([]byte("sleep-on-lan"))
+	return hex.EncodeToString(mac.Sum(nil))[:12]
+}
+
+// hashNetworkIdentity relies on the lowest MAC address assigned by a manufacturer : the other ones (docker, random WiFi addresses...) may change at any time.
 // The host name is needed too, as some virtual network cards have the same address on all computers
-func newIdentity(hostname string, addresses []net.HardwareAddr) Identity {
+func hashNetworkIdentity(name string, addresses []net.HardwareAddr) string {
 	var lowest net.HardwareAddr
 	for _, address := range addresses {
 		// 0x01 = multicast, 0x02 = locally administered
@@ -42,38 +78,44 @@ func newIdentity(hostname string, addresses []net.HardwareAddr) Identity {
 			lowest = address
 		}
 	}
-	// Without the domain, which may depend on the current network
-	name, _, _ := strings.Cut(hostname, ".")
 	hash := sha256.Sum256([]byte(strings.ToLower(name) + "|" + lowest.String()))
-	return Identity{Id: hex.EncodeToString(hash[:])[:12], Hostname: cmp.Or(name, "unknown")}
+	return hex.EncodeToString(hash[:])[:12]
 }
 
-func localIdentity() Identity {
+func localIdentity(configuredId string) Identity {
 	hostname, err := os.Hostname()
 	if err != nil {
 		logger.Warningf("Can't retrieve the host name : %v", err)
+	}
+	machineId, err := readMachineId()
+	if err != nil {
+		logger.Debugf("Can't read the identifier of the operating system : %v", err)
 	}
 	var addresses []net.HardwareAddr
 	for _, inter := range GetInterfaces() {
 		addresses = append(addresses, inter.HardwareAddr)
 	}
-	return newIdentity(hostname, addresses)
+	return newIdentity(configuredId, machineId, hostname, addresses)
+}
+
+// truncate keeps at most size bytes, without cutting a character
+func truncate(value string, size int) string {
+	if len(value) <= size {
+		return value
+	}
+	return strings.ToValidUTF8(value[:size], "")
 }
 
 // newDiscoveryService describes what is announced. Everybody on the network can read it : no command and no credential
 func (d *Daemon) newDiscoveryService(port int) *zeroconf.Service {
-	name := d.identity.Hostname
-	if len(name) > maxAnnouncedHostname {
-		name = strings.ToValidUTF8(name[:maxAnnouncedHostname], "")
-	}
 	// The identifier avoids conflicts between hosts having the same name, as the library does not handle them
-	service := zeroconf.NewService(zeroconf.NewType(DISCOVERY_SERVICE_TYPE), fmt.Sprintf("%s (%s)", name, d.identity.Id[:6]), uint16(port))
+	service := zeroconf.NewService(zeroconf.NewType(DISCOVERY_SERVICE_TYPE), fmt.Sprintf("%s (%s)", truncate(d.identity.Hostname, maxInstanceHostname), d.identity.Id), uint16(port))
 	// Not the real host name, which may already be published by the system (avahi, Bonjour...)
 	service.Hostname = "sol-" + d.identity.Id + ".local"
 	service.Text = []string{
 		"txtvers=1",
 		"id=" + d.identity.Id,
-		"name=" + name,
+		"name=" + truncate(d.identity.Hostname, maxAnnouncedHostname),
 		"os=" + runtime.GOOS,
 		"version=" + Version.GetVersion(),
 		"auth=" + d.conf.Auth.modes(),
@@ -89,7 +131,12 @@ func (d *Daemon) announce(ctx context.Context, port int) {
 	}
 	service := d.newDiscoveryService(port)
 	open := func(network string) (*zeroconf.Client, error) {
-		return zeroconf.New().Logger(slog.New(logger.handler)).Network(network).Publish(service).Open()
+		return zeroconf.New().Logger(slog.New(logger.handler)).Network(network).
+			Interfaces(func() ([]net.Interface, error) { return announcedInterfaces(GetInterfaces(), LocalAddresses()), nil }).
+			InterfaceAddrs(func(inter *net.Interface) ([]net.Addr, error) {
+				return announcedAddresses(inter.Name, LocalAddresses()), nil
+			}).
+			Publish(service).Open()
 	}
 	client, err := open("udp")
 	if err != nil {
@@ -102,22 +149,86 @@ func (d *Daemon) announce(ctx context.Context, port int) {
 		return
 	}
 	defer client.Close()
-	logger.Infof("Daemon announced on the local network as [%s], port [%s]", colorer.Green(service.String()), colorer.Green(port))
+	logger.Infof("Daemon announced on the local network as [%s], port [%s], addresses [%s]", colorer.Green(service.String()), colorer.Green(port), colorer.Green(describeAnnounced()))
 
 	previousTime, previousNetwork := d.now(), describeNetwork()
 	for wait(ctx, RESUME_CHECK_PERIOD) == nil {
 		now, network := d.now(), describeNetwork()
 		if network != previousNetwork || hasResumed(previousTime, now) {
-			logger.Debugf("Network changed or computer resumed, announcing the daemon again")
 			client.Reload()
+			logger.Infof("Network changed or computer resumed, daemon announced again with addresses [%s]", colorer.Green(describeAnnounced()))
 		}
 		previousTime, previousNetwork = now, network
 	}
 }
 
-// describeNetwork returns a text that changes with the state or the addresses of the interfaces
+// announcedInterfaces excludes the interfaces that other computers can't reach (docker, virtual machines, no link...),
+// as clients may otherwise use their addresses. All of them are kept if there is nothing better
+func announcedInterfaces(interfaces []net.Interface, addresses []LocalAddress) []net.Interface {
+	var result []net.Interface
+	for _, inter := range interfaces {
+		if inter.Flags&net.FlagMulticast != 0 && slices.ContainsFunc(addresses, func(address LocalAddress) bool {
+			return address.Interface == inter.Name && address.Running && (address.Kind == KIND_STANDARD || address.Main)
+		}) {
+			result = append(result, inter)
+		}
+	}
+	if len(result) == 0 {
+		return interfaces
+	}
+	return result
+}
+
+// announcedAddresses returns at most one IPv4 address, one IPv6 address and one link-local IPv6 address, the main ones if possible.
+// With several ones, the library would ignore the first one, which is usually the main one
+func announcedAddresses(name string, addresses []LocalAddress) []net.Addr {
+	var ipv4, ipv6, linkLocal *LocalAddress
+	for _, address := range addresses {
+		if address.Interface != name {
+			continue
+		}
+		selected := &ipv4
+		if address.Network.Addr().Is6() {
+			selected = &ipv6
+			if address.Scope() == SCOPE_LINK_LOCAL {
+				selected = &linkLocal
+			}
+		}
+		// 169.254.x.x is only used if there is no other IPv4 address
+		if *selected == nil || address.Main || (!(*selected).Main && (*selected).Scope() == SCOPE_LINK_LOCAL && address.Scope() != SCOPE_LINK_LOCAL) {
+			*selected = &address
+		}
+	}
+	var result []net.Addr
+	for _, address := range []*LocalAddress{ipv4, ipv6, linkLocal} {
+		if address != nil {
+			ip := address.Network.Addr()
+			result = append(result, &net.IPNet{IP: ip.AsSlice(), Mask: net.CIDRMask(address.Network.Bits(), ip.BitLen())})
+		}
+	}
+	return result
+}
+
+// describeAnnounced returns the announced addresses, for the logs
+func describeAnnounced() string {
+	var result []string
+	addresses := LocalAddresses()
+	for _, inter := range announcedInterfaces(GetInterfaces(), addresses) {
+		// Same ones as the library
+		if inter.Flags&net.FlagUp == 0 || inter.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		for _, address := range announcedAddresses(inter.Name, addresses) {
+			result = append(result, address.(*net.IPNet).IP.String())
+		}
+	}
+	return cmp.Or(strings.Join(result, ", "), "none")
+}
+
+// describeNetwork returns a text that changes with the state or the addresses of the interfaces, or with the main addresses
 func describeNetwork() string {
 	var result strings.Builder
+	fmt.Fprintln(&result, findMainIPs())
 	for _, inter := range GetInterfaces() {
 		addresses, _ := inter.Addrs()
 		fmt.Fprintln(&result, inter.Index, inter.Name, inter.Flags, addresses)

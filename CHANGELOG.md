@@ -20,10 +20,14 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 
 - Experimental macOS support, for Apple Silicon and Intel : please report on [#78](https://github.com/SR-G/sleep-on-lan/issues/78) whether it works for you.
 - Optional authentication with a simple key (`Auth.Key`), sent in the `Authorization: Bearer <key>` header.
-- Optional discovery (`Discovery.Active`, off by default) : the daemon announces itself on the local network through mDNS, for sleep-on-lan-companion.
+- Optional discovery (`Discovery.Active`, off by default) : the daemon announces itself on the local network through mDNS, for sleep-on-lan-companion. The addresses of docker networks and virtual machines are not announced.
+- Each host has a stable identifier, used by sleep-on-lan-companion. It is computed, or defined through `Id`. As `generate-configuration` writes it, empty it before copying the file to another host.
+- The origin of the commands (`udp`, `http` or `companion`) is on the index page, for the last command and the pending ones. The logs also contain the IP address of the sender.
 - Delayed commands (`/sleep?delay=30m`), that can be dropped with `/cancel`.
 - `/noop` endpoint, which executes nothing, to check that a daemon is reachable and reacts.
+- Commands may be flagged as `Sensitive` (sleep-on-lan-companion then asks for a confirmation), and described with a `Comment`.
 - The index page also displays the identifier, name and system of the host, the pending commands, and the last executed command with its status.
+- The index page and the startup logs describe each IP address : interface, IP version, scope, kind (`docker`, `vpn`...), whether the interface has a link, and whether it is the main address.
 - Binary for 32-bit x86 Linux ([#55](https://github.com/SR-G/sleep-on-lan/issues/55)).
 - HTTP endpoints work with or without a trailing slash (`/sleep` and `/sleep/`).
 - `/wol/<mac>` also accepts MAC addresses written with dashes (`aa-bb-cc-dd-ee-ff`).

@@ -1,6 +1,10 @@
 package main
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"os"
+)
 
 // Used when an external command is configured without any command line
 const fallbackCommandLinux = "pm-suspend"
@@ -22,4 +26,15 @@ func ExecuteCommand(command CommandConfiguration) error {
 		return fmt.Errorf("unknown command type [%s]", command.CommandType)
 	}
 	return executeExternalCommand(command, fallbackCommandLinux)
+}
+
+// readMachineId : the second file only exists on some systems without systemd
+func readMachineId() (string, error) {
+	content, err := os.ReadFile("/etc/machine-id")
+	if err != nil || len(content) == 0 {
+		var other error
+		content, other = os.ReadFile("/var/lib/dbus/machine-id")
+		err = errors.Join(err, other)
+	}
+	return string(content), err
 }

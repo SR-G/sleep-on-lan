@@ -11,7 +11,6 @@ import (
 	"slices"
 
 	// "os"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +27,12 @@ type RestResultHost struct {
 	Ip                 string   `xml:"ip,attr"`
 	MacAddress         string   `xml:"mac,attr"`
 	ReversedMacAddress string   `xml:"reversed-mac,attr" json:"-"`
+	Interface          string   `xml:"interface,attr"`
+	Version            string   `xml:"version,attr"`
+	Scope              string   `xml:"scope,attr"`
+	Kind               string   `xml:"kind,attr"`
+	Running            bool     `xml:"running,attr"`
+	Main               bool     `xml:"main,attr"`
 }
 
 type RestResultHosts struct {
@@ -46,6 +51,8 @@ type RestResultCommandConfiguration struct {
 	Command   string   `xml:"command,attr"`
 	IsDefault bool     `xml:"default,attr"`
 	Type      string   `xml:"type,attr"`
+	Sensitive bool     `xml:"sensitive,attr"`
+	Comment   string   `xml:"comment,attr,omitempty" json:",omitempty"`
 }
 
 type RestResultListeners struct {
@@ -86,6 +93,7 @@ type RestResultPendingOperation struct {
 	XMLName   xml.Name `xml:"operation" json:"-"`
 	Operation string   `xml:"operation,attr"`
 	Due       string   `xml:"due,attr"`
+	Origin    string   `xml:"origin,attr"`
 }
 
 type RestResultLastOperation struct {
@@ -93,6 +101,7 @@ type RestResultLastOperation struct {
 	Operation string   `xml:"operation,attr"`
 	Time      string   `xml:"time,attr"`
 	Status    string   `xml:"status,attr"`
+	Origin    string   `xml:"origin,attr"`
 }
 
 type RestOperationResult struct {
@@ -294,28 +303,32 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		result.Listeners = RestResultListeners{}
 		result.Commands = RestResultCommands{}
 
-		interfaces := LocalNetworkMap()
-		ips := make([]string, 0, len(interfaces))
-		for key := range interfaces {
-			ips = append(ips, key)
-		}
-		sort.Strings(ips)
-		for _, ip := range ips {
-			result.Hosts.Hosts = append(result.Hosts.Hosts, RestResultHost{Ip: ip, MacAddress: interfaces[ip], ReversedMacAddress: ReverseMacAddress(interfaces[ip])})
+		for _, address := range LocalAddresses() {
+			result.Hosts.Hosts = append(result.Hosts.Hosts, RestResultHost{
+				Ip:                 address.Network.String(),
+				MacAddress:         address.MacAddress,
+				ReversedMacAddress: ReverseMacAddress(address.MacAddress),
+				Interface:          address.Interface,
+				Version:            address.Version(),
+				Scope:              address.Scope(),
+				Kind:               address.Kind,
+				Running:            address.Running,
+				Main:               address.Main,
+			})
 		}
 		for _, listenerConfiguration := range d.conf.listenersConfiguration {
 			result.Listeners.Listeners = append(result.Listeners.Listeners, RestResultListenerConfiguration{Type: listenerConfiguration.nature, Port: listenerConfiguration.port, Active: listenerConfiguration.active})
 		}
 
 		for _, commandConfiguration := range d.conf.Commands {
-			result.Commands.Commands = append(result.Commands.Commands, RestResultCommandConfiguration{Type: commandConfiguration.CommandType, Operation: commandConfiguration.Operation, Command: commandConfiguration.Command, IsDefault: commandConfiguration.IsDefault})
+			result.Commands.Commands = append(result.Commands.Commands, RestResultCommandConfiguration{Type: commandConfiguration.CommandType, Operation: commandConfiguration.Operation, Command: commandConfiguration.Command, IsDefault: commandConfiguration.IsDefault, Sensitive: commandConfiguration.Sensitive, Comment: commandConfiguration.Comment})
 		}
 
 		for _, pending := range d.Pending() {
-			result.Pending.Operations = append(result.Pending.Operations, RestResultPendingOperation{Operation: pending.Operation, Due: pending.Due.Format(time.RFC3339)})
+			result.Pending.Operations = append(result.Pending.Operations, RestResultPendingOperation{Operation: pending.Operation, Due: pending.Due.Format(time.RFC3339), Origin: pending.Origin.Source})
 		}
 		if last := d.Last(); last != nil {
-			result.LastOperation = &RestResultLastOperation{Operation: last.Operation, Time: last.Time.Format(time.RFC3339), Status: last.Status}
+			result.LastOperation = &RestResultLastOperation{Operation: last.Operation, Time: last.Time.Format(time.RFC3339), Status: last.Status, Origin: last.Origin.Source}
 		}
 
 		return d.renderResult(c, http.StatusOK, result)
@@ -335,7 +348,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 			}
 			result := &RestOperationResult{
 				Operation: operation,
-				Result:    d.TriggerAfter(ctx, operation, delay),
+				Result:    d.TriggerAfter(ctx, httpOrigin(c.Request()), operation, delay),
 			}
 			return d.renderResult(c, http.StatusOK, result)
 		})
@@ -348,7 +361,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	if !hasOperation(ROUTE_CANCEL) {
 		dumpRoute(ROUTE_CANCEL)
 		e.GET("/"+ROUTE_CANCEL, func(c *echo.Context) error {
-			logger.Infof("Cancel command triggered")
+			logger.Infof("Cancel command triggered (%s)", httpOrigin(c.Request()))
 			return d.renderResult(c, http.StatusOK, &RestOperationResult{Operation: ROUTE_CANCEL, Result: d.CancelPending()})
 		})
 	}
@@ -368,7 +381,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 			Operation: "quit",
 			Result:    true,
 		}
-		logger.Infof("Quit command triggered")
+		logger.Infof("Quit command triggered (%s)", httpOrigin(c.Request()))
 		// The response is still sent, as the HTTP server waits for the ongoing requests
 		defer quit()
 		return d.renderResult(c, http.StatusOK, result)

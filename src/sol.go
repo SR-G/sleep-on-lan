@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,13 +35,14 @@ func init() {
 	colorer.SetOutput(colorable.NewColorableStderr())
 }
 
-// generateConfiguration returns the default configuration, with a random key.
+// generateConfiguration returns the default configuration, with a random key and the current identifier of this host, which is thus frozen.
 // The key is not part of the default values, as nobody would know the one of a daemon started without configuration file
 func generateConfiguration() ([]byte, error) {
 	c := Configuration{}
 	c.InitDefaultConfiguration()
 	c.ApplyDefaults()
 	c.Auth.Key = generateKey()
+	c.Id = localIdentity("").Id
 	return json.MarshalIndent(c, "", "    ")
 }
 
@@ -170,8 +172,10 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 
 	// Display found IP/MAC
 	logger.Infof("Now starting sleep-on-lan, hardware IP/mac addresses are : ")
-	for key, value := range LocalNetworkMap() {
-		logger.Infof(" - local IP adress [" + colorer.Green(key) + "], mac [" + colorer.Green(value) + "], reversed mac [" + colorer.Green(ReverseMacAddress(value)) + "]")
+	for _, address := range LocalAddresses() {
+		logger.Infof(" - local IP address [%s], mac [%s], reversed mac [%s], interface [%s], version [%s], scope [%s], kind [%s], running [%s], main [%s]",
+			colorer.Green(address.Network), colorer.Green(cmp.Or(address.MacAddress, "none")), colorer.Green(cmp.Or(ReverseMacAddress(address.MacAddress), "none")), colorer.Green(address.Interface),
+			colorer.Green(address.Version()), colorer.Green(address.Scope()), colorer.Green(address.Kind), colorer.Green(address.Running), colorer.Green(address.Main))
 	}
 
 	// Display commands found in configuration

@@ -1,6 +1,13 @@
 package main
 
-import "fmt"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"time"
+)
 
 // Absolute path, in order to not depend on the PATH of the service
 const sleepCommandDarwin = "/usr/bin/pmset sleepnow"
@@ -22,4 +29,20 @@ func ExecuteCommand(command CommandConfiguration) error {
 		return fmt.Errorf("unknown command type [%s]", command.CommandType)
 	}
 	return executeExternalCommand(command, sleepCommandDarwin)
+}
+
+var platformUUID = regexp.MustCompile(`"IOPlatformUUID" = "([^"]+)"`)
+
+func readMachineId() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice").Output()
+	if err != nil {
+		return "", err
+	}
+	found := platformUUID.FindSubmatch(output)
+	if found == nil {
+		return "", errors.New("no IOPlatformUUID returned by ioreg")
+	}
+	return string(found[1]), nil
 }

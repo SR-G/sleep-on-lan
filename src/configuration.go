@@ -15,6 +15,7 @@ import (
 )
 
 type Configuration struct {
+	Id                         string   // identifier of the host for the clients, computed if empty
 	Listeners                  []string // what is read from the sol.json configuration file
 	LogLevel                   string
 	BroadcastIP                string // empty for the broadcast addresses of all local networks
@@ -117,6 +118,8 @@ type CommandConfiguration struct {
 	Command     string `json:"Command"`
 	IsDefault   bool   `json:"Default"`
 	CommandType string `json:"Type"`
+	Sensitive   bool   `json:"Sensitive"` // only informs the clients, which should ask for a confirmation
+	Comment     string `json:"Comment"`   // only informs the clients
 }
 
 type ListenerConfiguration struct {
@@ -233,6 +236,10 @@ func (conf *Configuration) Validate() (problems []string, err error) {
 	}
 	if len(conf.listenersConfiguration) == 0 {
 		problems = append(problems, "no valid listener, nothing can trigger the commands")
+	}
+
+	if conf.Id != "" && !validId.MatchString(conf.Id) {
+		problems = append(problems, fmt.Sprintf("invalid identifier [%s] (at most %d letters, digits, '-' or '_', not starting with '-' or '_'), the computed one is used instead", conf.Id, MAX_ID_LENGTH))
 	}
 
 	for _, problem := range []string{

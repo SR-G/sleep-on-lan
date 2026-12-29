@@ -56,15 +56,15 @@ func TestTriggerLookup(t *testing.T) {
 	defer close(runner.release)
 	d := NewDaemon(testConfiguration(), runner)
 
-	if d.Trigger(t.Context(), "unknown") {
+	if d.Trigger(t.Context(), testOrigin, "unknown") {
 		t.Error("unknown operation accepted")
 	}
-	if !d.Trigger(t.Context(), "sleep") {
+	if !d.Trigger(t.Context(), testOrigin, "sleep") {
 		t.Error("sleep rejected")
 	}
 	runner.waitStarted(t, "first")
 	// Another command, even if it has the same name : not blocked by the first one
-	if !d.TriggerDefault(t.Context()) {
+	if !d.TriggerDefault(t.Context(), testOrigin) {
 		t.Error("default command rejected")
 	}
 	runner.waitStarted(t, "default")
@@ -77,7 +77,7 @@ func TestTriggerDelayAndDuplicates(t *testing.T) {
 		conf.DelayBeforeCommands = DelayBeforeCommandsConfiguration{Active: true, Delay: Duration{Duration: time.Second}}
 		d := NewDaemon(conf, runner)
 
-		if !d.Trigger(t.Context(), "halt") {
+		if !d.Trigger(t.Context(), testOrigin, "halt") {
 			t.Fatal("first trigger rejected")
 		}
 		time.Sleep(999 * time.Millisecond)
@@ -85,7 +85,7 @@ func TestTriggerDelayAndDuplicates(t *testing.T) {
 		if len(runner.started) != 0 {
 			t.Error("command executed before the end of the delay")
 		}
-		if d.Trigger(t.Context(), "halt") {
+		if d.Trigger(t.Context(), testOrigin, "halt") {
 			t.Error("duplicate accepted during the delay")
 		}
 		time.Sleep(time.Millisecond)
@@ -93,12 +93,12 @@ func TestTriggerDelayAndDuplicates(t *testing.T) {
 		if len(runner.started) != 1 {
 			t.Error("command not executed after the delay")
 		}
-		if d.Trigger(t.Context(), "halt") {
+		if d.Trigger(t.Context(), testOrigin, "halt") {
 			t.Error("duplicate accepted while running")
 		}
 		close(runner.release)
 		synctest.Wait()
-		if !d.Trigger(t.Context(), "halt") {
+		if !d.Trigger(t.Context(), testOrigin, "halt") {
 			t.Error("trigger rejected whereas the previous command has ended")
 		}
 		time.Sleep(time.Second)
@@ -138,13 +138,13 @@ func TestCommandResultIsLogged(t *testing.T) {
 				close(runner.release)
 				d := NewDaemon(testConfiguration(), runner)
 
-				d.Trigger(t.Context(), "halt")
+				d.Trigger(t.Context(), testOrigin, "halt")
 				synctest.Wait()
 				setWriter(previous)
 				if !strings.Contains(output.String(), test.want) {
 					t.Errorf("got %q, want %q in it", output.String(), test.want)
 				}
-				if !d.Trigger(t.Context(), "halt") {
+				if !d.Trigger(t.Context(), testOrigin, "halt") {
 					t.Error("trigger rejected whereas the previous command has ended")
 				}
 				synctest.Wait()
@@ -160,7 +160,7 @@ func TestPendingCommandIsDroppedOnStop(t *testing.T) {
 		conf.AvoidDualUDPSending = AvoidDualUDPSendingConfiguration{Active: true, Delay: Duration{Duration: time.Second}}
 		d := NewDaemon(conf, runner)
 		ctx, cancel := context.WithCancel(t.Context())
-		d.TriggerDefault(ctx)
+		d.TriggerDefault(ctx, testOrigin)
 		cancel()
 		time.Sleep(2 * time.Second)
 		synctest.Wait()

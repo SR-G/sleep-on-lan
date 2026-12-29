@@ -5,6 +5,7 @@ import (
 	"syscall"
 
 	winio "github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows/registry"
 )
 
 // Used when an external command is configured without any command line
@@ -13,7 +14,7 @@ const fallbackCommandWindows = "C:\\Windows\\System32\\rundll32.exe powrprof.dll
 func (conf *Configuration) RegisterDefaultCommand() {
 	defaultSleepCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_SLEEP, CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: true}
 	defaultHibernateCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_HIBERNATE, CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: false}
-	defaultShutdownCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_SHUTDOWN, CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: false}
+	defaultShutdownCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_SHUTDOWN, CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: false, Sensitive: true}
 	conf.Commands = []CommandConfiguration{defaultSleepCommand, defaultHibernateCommand, defaultShutdownCommand}
 }
 
@@ -92,4 +93,15 @@ func shutdownDLLImplementation() error {
 		}
 		return nil
 	})
+}
+
+func readMachineId() (string, error) {
+	// WOW64_64KEY : the value does not exist in what a 32-bit program sees by default
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Cryptography`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return "", err
+	}
+	defer key.Close()
+	value, _, err := key.GetStringValue("MachineGuid")
+	return value, err
 }

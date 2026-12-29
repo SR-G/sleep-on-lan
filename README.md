@@ -69,7 +69,26 @@ Any command accepts a `delay` (`90s`, `30m`, `1h30m`... up to 24 hours) :
 
 `/noop` executes nothing, but needs the same authentication as the other endpoints : use it to validate the network, the credentials and the daemon at once.
 
+Each local IP address is described on the index page (and in the logs at startup) :
+
+| Field | Values |
+| --- | --- |
+| `Interface` | Name of the network interface |
+| `Version` | `ipv4`, `ipv6` |
+| `Scope` | `loopback`, `link-local`, `private`, `public` |
+| `Kind` | `loopback`, `docker`, `vpn`, `virtual` (virtual machines, other containers), or `standard` for everything else. Guessed, mostly from the name of the interface |
+| `Running` | `false` if the interface has no link (no cable, no running container...) |
+| `Main` | `true` for the address used by default to reach other networks : at most one in IPv4 and one in IPv6. It may be the one of a VPN |
+
 `LastOperation`, on the index page, contains the last executed command, its start time and its status (`running`, `success` or `failure`). The reason of a failure is only available in the logs.
+
+`LastOperation` and each `Pending` command also have an `Origin`, telling what triggered them :
+
+- `udp` : a network packet
+- `http` : a REST request
+- `companion` : a REST request sent by sleep-on-lan-companion (recognized by its `User-Agent` header, `sleep-on-lan-companion` : this is only an information, which any client can imitate)
+
+The logs also contain the IP address of the sender, including for the triggers that were ignored.
 
 `/wol/<mac>` returns `true` once the magic packet is sent (which does not prove that the remote host woke up), and `false` if the MAC address is invalid or if the packet could not be sent : the reason is then in the logs. The HTTP status is `200` in both cases.
 
@@ -98,6 +117,7 @@ An optional configuration file may be used. See [configuration examples](resourc
 Content of configuration is as follow (everything is optional / below is the whole structure) :
 
 <pre>{
+  "Id" : "",
   "Listeners" : ["UDP:9", "HTTP:8009" ],
   "Auth" : {
       "Login" : "myusername",
@@ -117,6 +137,14 @@ Content of configuration is as follow (everything is optional / below is the who
   "Commands" : []
 }
 </pre>
+
+**Id** is what identifies this host for the clients (sleep-on-lan-companion). If empty (default), it is computed from the identifier of the operating system, which is itself never published : it does not change if the host is renamed or gets another network card, only if the system is reinstalled. It is displayed on the index page and in the logs at startup.
+
+- To choose it, use at most 32 letters, digits, `-` or `_`, not starting with `-` or `_`. An invalid one is replaced by the computed one, and an error is logged at startup.
+- It has to be unique on your network. `sol generate-configuration` writes the one of the current host : **empty it, or change it, if you copy the file to another host.** Otherwise, clients can't distinguish them, and could put the wrong one to sleep.
+- Cloned systems (virtual machines, disk images) may share the same computed one : in that case, define it.
+- Changing it makes this host a new one for the clients.
+- It needs version 2.0.0 : older versions refuse to start with a configuration containing it.
 
 **Listeners** defines which mechanism will be activated
 
@@ -176,7 +204,7 @@ Default output from REST command is `XML` but may be switched from a configurati
 
 **BroadcastIP** defines the broadcast IP used by the /wol service. By default (or if empty), the packet is sent to the broadcast address of each local network.
 
-**Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed.
+**Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed. The addresses of docker, virtual machines and interfaces without link are not announced, unless there is no other one ; the announced ones are in the logs.
 
 - Everybody on the network can read what is announced : name and identifier of the host, system, version, HTTP port, and type of authentication (never the commands, nor the credentials).
 - UDP port `5353` has to be allowed by the firewall.
@@ -207,11 +235,15 @@ By default, a sleep command is defined on all platforms (through `systemctl susp
 
 You may customize / override this behavior, or add new commands (that will then be available under `http://<IP>:<HTTP PORT>/<operation>` if a HTTP listener is defined), if needed.
 
-Each command has 4 attributes :
+Each command has these attributes :
 - "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise an error is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is). A command named `cancel` or `noop` is available, but replaces the corresponding built-in route. An error is also logged if the name is empty, contains `:` or `*` (these are wildcards : other URLs may then execute the command), or starts or ends with `/`
 - "Type" : the type of the operation, either "external" (by default, for remote execution) or "internal-dll" (on windows, to trigger a sleep  through a DLL API call)
 - "Default" : true or false. Default command will be executed when UDP magic packets are received. If only one command is defined, it will automatically be the default one. With several commands, exactly one should be the default : otherwise an error is logged at startup, and UDP packets trigger the first default one (or nothing if there is none)
 - "Command" : for external commands, the exact command that has to be executed (see examples below). May have to contain full path on windows.
+- "Sensitive" : true or false (by default). Clients like sleep-on-lan-companion ask for a confirmation before triggering a sensitive command. This is only an information for them : the daemon itself never asks for anything, and a direct HTTP request or a UDP packet still executes the command immediately. On windows, the `shutdown` command defined by default is sensitive
+- "Comment" : an optional description of the command, displayed by clients like sleep-on-lan-companion
+
+"Sensitive" and "Comment" are available on the index page, and need version 2.0.0 : older versions refuse to start with a configuration containing them.
 
 Example 1 : only one (default) operation that will shutdown the system on windows. Through HTTP, the operation will be triggerable with `http://<IP>:<HTTP PORT>/halt`.
 
@@ -240,7 +272,9 @@ Example 3 : default operation will put the computer to sleep on linux and a seco
     {
         "Operation" : "halt",
         "Command" : "pm-halt",
-        "Default" : false
+        "Default" : false,
+        "Sensitive" : true,
+        "Comment" : "Stops the computer, which has then to be started by hand"
     },
     {
         "Operation" : "sleep",
@@ -423,10 +457,11 @@ OPTIONS:
 
 ### Generate a default configuration
 
-Just launch either `sol generate-configuration` (console output) or `sol --config sol-default.json generate-configuration` to generate a valid default configuration (the same ones than what is applied if no external configuration is applied, except for the randomly generated `Key` : HTTP requests then need it, remove it if you do not want any authentication). When written on disk, the file is only readable by its owner, because of this key : the daemon has to be allowed to read it. Remember that to use that file (once generated and updated), you have either to name it exactly like the binary name + JSON extension (probably `sol.json`), or to specify a specific path with the `--config` command line configuration parameter.
+Just launch either `sol generate-configuration` (console output) or `sol --config sol-default.json generate-configuration` to generate a valid default configuration (the same ones than what is applied if no external configuration is applied, except for the randomly generated `Key` : HTTP requests then need it, remove it if you do not want any authentication). It also contains the current `Id` of the host, to be emptied before copying the file to another one. When written on disk, the file is only readable by its owner, because of this key : the daemon has to be allowed to read it. Remember that to use that file (once generated and updated), you have either to name it exactly like the binary name + JSON extension (probably `sol.json`), or to specify a specific path with the `--config` command line configuration parameter.
 
 ```
 {
+    "Id": "0b8dc7a21f3e",
     "Listeners": [
         "UDP:9",
         "HTTP:8009"
@@ -439,7 +474,9 @@ Just launch either `sol generate-configuration` (console output) or `sol --confi
             "Operation": "sleep",
             "Command": "systemctl suspend",
             "Default": true,
-            "Type": "external"
+            "Type": "external",
+            "Sensitive": false,
+            "Comment": ""
         }
     ],
     "Auth": {

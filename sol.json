@@ -1,0 +1,39 @@
+{
+    "Listeners": [
+        "HTTP:9009"
+    ],
+    "LogLevel": "INFO",
+    "BroadcastIP": "",
+    "ExitIfAnyPortIsAlreadyUsed": false,
+    "Commands": [
+        {
+            "Operation": "sleep",
+            "Command": "echo sleep triggered",
+            "Default": true,
+            "Sensitive": true,
+            "Comment": "sends to sleep",
+            "Type": "external"
+        },
+        {
+            "Operation": "test",
+            "Command": "echo test triggered",
+            "Type": "external"
+        }
+    ],
+    "Auth": {
+        "Key": "DRVKIJAEWXRJ3IXJ"
+    },
+    "HTTPOutput": "XML",
+    "AvoidDualUDPSending": {
+        "Active": false,
+        "Delay": "100ms"
+    },
+    "DelayBeforeCommands": {
+        "Active": true,
+        "Delay": "500ms"
+    },
+    "Discovery": {
+        "Active": true
+    }
+}
+

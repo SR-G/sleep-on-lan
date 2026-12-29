@@ -227,6 +227,9 @@ func TestGeneratedConfiguration(t *testing.T) {
 		if len(conf.Auth.Key) != 16 || conf.Discovery.Active || conf.BroadcastIP != "" {
 			t.Errorf("got %s", content)
 		}
+		if conf.Id != localIdentity("").Id {
+			t.Errorf("got identifier %q", conf.Id)
+		}
 		keys[conf.Auth.Key] = true
 	}
 	if len(keys) != 2 {

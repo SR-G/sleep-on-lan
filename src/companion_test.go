@@ -118,6 +118,32 @@ func TestIndexContent(t *testing.T) {
 	}
 }
 
+func TestSensitiveAndComment(t *testing.T) {
+	var conf Configuration
+	if err := json.Unmarshal([]byte(`{"Commands":[{"Operation":"halt","Command":"x","Default":true,"Sensitive":true,"Comment":"Stops \"all\" <now>"},{"Operation":"sleep","Command":"y"}]}`), &conf); err != nil {
+		t.Fatal(err)
+	}
+	runner := newFakeRunner()
+	close(runner.release)
+	d := NewDaemon(conf, runner)
+
+	var fromJSON RestResult
+	if err := json.Unmarshal(request(t.Context(), d, "/?format=JSON", nil).Body.Bytes(), &fromJSON); err != nil {
+		t.Fatal(err)
+	}
+	if got := fromJSON.Commands.Commands; !got[0].Sensitive || got[0].Comment != `Stops "all" <now>` || got[1].Sensitive || got[1].Comment != "" {
+		t.Errorf("got %+v", got)
+	}
+	body := request(t.Context(), d, "/", nil).Body.String()
+	if !strings.Contains(body, `sensitive="true" comment="Stops &#34;all&#34; &lt;now&gt;"`) || strings.Count(body, "comment=") != 1 {
+		t.Errorf("got %s", body)
+	}
+
+	// Only an information : the command is still executed
+	request(t.Context(), d, "/halt", nil)
+	runner.waitStarted(t, "x")
+}
+
 func TestNoopAndCancelDoNotReplaceConfiguredOperations(t *testing.T) {
 	runner := newFakeRunner()
 	close(runner.release)
@@ -152,7 +178,7 @@ func TestLastOperation(t *testing.T) {
 				if d.Last() != nil {
 					t.Error("last operation without any command")
 				}
-				d.TriggerDefault(t.Context()) // UDP
+				d.TriggerDefault(t.Context(), testOrigin) // UDP
 				synctest.Wait()
 				if last := d.Last(); last == nil || last.Status != OPERATION_STATUS_RUNNING || last.Operation != "sleep" {
 					t.Errorf("got %+v while running", last)
@@ -213,7 +239,7 @@ func TestRequestedDelayIsNeverShorterThanTheConfiguredOne(t *testing.T) {
 		if started() != 0 {
 			t.Error("executed too early")
 		}
-		if d.Trigger(t.Context(), "halt") {
+		if d.Trigger(t.Context(), testOrigin, "halt") {
 			t.Error("duplicate accepted")
 		}
 		time.Sleep(time.Millisecond)
@@ -269,14 +295,16 @@ func TestRequestedDelayIsReplaced(t *testing.T) {
 		first   string
 		trigger func(ctx context.Context, d *Daemon) bool
 	}{
-		{"HTTP", "halt", func(ctx context.Context, d *Daemon) bool { return d.Trigger(ctx, "halt") }},
-		{"UDP", "default", func(ctx context.Context, d *Daemon) bool { return d.TriggerDefault(ctx) }},
-		{"other delay", "halt", func(ctx context.Context, d *Daemon) bool { return d.TriggerAfter(ctx, "halt", 5*time.Second) }},
+		{"HTTP", "halt", func(ctx context.Context, d *Daemon) bool { return d.Trigger(ctx, testOrigin, "halt") }},
+		{"UDP", "default", func(ctx context.Context, d *Daemon) bool { return d.TriggerDefault(ctx, testOrigin) }},
+		{"other delay", "halt", func(ctx context.Context, d *Daemon) bool {
+			return d.TriggerAfter(ctx, testOrigin, "halt", 5*time.Second)
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			delayTest(t, func(t *testing.T, d *Daemon, started func() int) {
 				d.conf.Commands[1].Operation = "default"
-				if !d.TriggerAfter(t.Context(), test.first, 2*time.Hour) || !test.trigger(t.Context(), d) {
+				if !d.TriggerAfter(t.Context(), testOrigin, test.first, 2*time.Hour) || !test.trigger(t.Context(), d) {
 					t.Fatal("trigger rejected")
 				}
 				time.Sleep(5 * time.Second)
@@ -296,7 +324,7 @@ func TestRequestedDelayIsDroppedAfterResume(t *testing.T) {
 	delayTest(t, func(t *testing.T, d *Daemon, started func() int) {
 		var suspended atomic.Int64
 		d.now = func() time.Time { return wallClock().Add(time.Duration(suspended.Load())) }
-		d.TriggerAfter(t.Context(), "halt", time.Hour)
+		d.TriggerAfter(t.Context(), testOrigin, "halt", time.Hour)
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		suspended.Store(int64(8 * time.Hour))

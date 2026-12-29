@@ -18,8 +18,10 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 | `configuration.go` | JSON model, defaults, validation |
 | `listener_udp.go` | UDP loop, MAC extraction and matching |
 | `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |
+| `origin.go` | What triggered a command: UDP, HTTP or the companion |
 | `discovery.go` | Identity of the host, mDNS announcement of the HTTP listener |
 | `sleeper_linux.go`, `sleeper_windows.go`, `sleeper_darwin.go` | Platform contract (below) |
+| `local_address.go` | IP addresses of the host and their metadata (IP version, scope, kind of interface, main one) |
 | `utils_network.go` | Interfaces, magic packet encoding and sending |
 | `utils_system.go` | `executeExternalCommand`, shared by all platforms, and `Execute`: run an external command |
 
@@ -36,9 +38,17 @@ Only `main` ends the process: listeners return their errors. The configuration b
 
 Off by default. `listenHTTP` starts `announce` once its port is open (only the first HTTP listener is announced), and waits for it on stop, so that the announcement is withdrawn before the process ends. A failure is only a warning. The network and the clock are checked every 10 seconds, to announce the daemon again after a change or a resume.
 
+Only interfaces that have a link, and are either `standard` or the main one, are announced (`announcedInterfaces`): clients, above all on the same computer, would otherwise use the address of a docker bridge. If there is none, all interfaces are announced. Each one is announced with its own addresses, at most one by type because `zeroconf` drops the first one when there are several (`announcedAddresses`).
+
 The service is `_sleep-on-lan._tcp.local`. TXT records, on which clients rely: `txtvers=1`, `id`, `name`, `os`, `version`, `auth` (`none`, `basic`, `key` or `basic,key`). They are public: never add commands or credentials.
 
-`id` is also in `GET /`. Nothing is stored on disk: it is a hash of the short host name and of the lowest manufacturer-assigned MAC address, so it changes if the host is renamed or if this network card is replaced.
+`id` is also in `GET /`. It is the first available of:
+
+1. `Id` in the configuration, if valid (it is used in DNS names, hence its restricted characters and length).
+2. A keyed hash of the identifier of the operating system (`readMachineId`). That one must never be published, logged above `DEBUG` or returned: `machine-id(5)` asks for it to stay confidential.
+3. A hash of the short host name and of the lowest manufacturer-assigned MAC address (containers, systems without machine-id). It changes if the host is renamed or if this network card is replaced.
+
+The daemon never writes the identifier itself: only `generate-configuration` does. Changing how it is computed makes all hosts unknown to the clients.
 
 ## Platform contract
 
@@ -48,6 +58,7 @@ Files are selected by Go's `_<goos>.go` filename suffix. Each platform must defi
 | --- | --- |
 | `(*Configuration) RegisterDefaultCommand()` | Set `conf.Commands` when the user configured none |
 | `RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename` | System-wide configuration paths |
+| `readMachineId() (string, error)` | Raw identifier of the operating system: `/etc/machine-id`, `MachineGuid` (Windows registry), `IOPlatformUUID` (macOS). An error is not a problem, see [Discovery contract](#discovery-contract) |
 | `ExecuteCommand(CommandConfiguration) error` | Run a command according to its type. The result is only logged by `start` (`daemon.go`) |
 
 | | Default commands | Types supported |
@@ -56,7 +67,7 @@ Files are selected by Go's `_<goos>.go` filename suffix. Each platform must defi
 | macOS | `sleep` (`/usr/bin/pmset sleepnow`) | `external` |
 | Windows | `sleep` (default), `hibernate`, `shutdown` | `internal-dll`, `external` |
 
-Any other target fails to compile on exactly these three symbols.
+Any other target fails to compile on exactly these four symbols.
 
 ## Behaviour worth knowing
 
@@ -71,7 +82,9 @@ Any other target fails to compile on exactly these three symbols.
 - **`/cancel` and `/noop` give way to configured operations with the same name**, unlike the other built-in routes, as existing configurations may already use them.
 - **Commands never block the UDP loop**, so packets do not pile up in the socket while one runs.
 - **A packet read after the command has ended still triggers it again.** Many senders emit several packets, a recurring source of "goes back to sleep after waking" reports (#22, #59). `AvoidDualUDPSending` widens the protected window by its delay.
+- **`Sensitive` and `Comment` change nothing in the daemon**: they are only returned by `GET /`, for the clients. A sensitive command is not protected.
 - `LastOperation` in `GET /` never contains the error, which may include the output of the command.
+- **`Origin` is declarative**: the companion is recognized by its `User-Agent`, so never base a permission on it. The address of the sender is only logged, not returned by `GET /`, which may be public.
 - `/wol/:mac` sends to the broadcast address of each local network, unless `BroadcastIP` is set.
 - `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps; `AvoidDualUDPSending` applies to UDP only.
 - `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work. It returns stdout and stderr together, which are logged if the command fails.

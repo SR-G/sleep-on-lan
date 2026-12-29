@@ -52,7 +52,7 @@ func (d *Daemon) serveUDP(ctx context.Context, conn *net.UDPConn, isLocal func(n
 		logger.Infof("Received a MAC address from IP [" + colorer.Green(remote.String()) + "], extracted mac [" + colorer.Green(extractedMacAddress.String()) + "]")
 		if isLocal(extractedMacAddress) {
 			logger.Infof("(reversed) received MAC address matches a local address")
-			d.TriggerDefault(ctx)
+			d.TriggerDefault(ctx, Origin{Source: SOURCE_UDP, Address: remote.String()})
 		}
 	}
 }

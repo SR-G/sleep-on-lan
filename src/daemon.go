@@ -40,6 +40,7 @@ var errHostResumed = errors.New("the computer was suspended in the meantime")
 
 // execution is a command that is waiting for its delay, or running
 type execution struct {
+	origin    Origin
 	due       time.Time
 	requested bool // the delay was explicitly requested, and is not one of the configuration
 	running   bool
@@ -51,12 +52,14 @@ type LastOperation struct {
 	Operation string
 	Time      time.Time // start of the command
 	Status    string
+	Origin    Origin
 }
 
 // PendingOperation is a command waiting for a requested delay
 type PendingOperation struct {
 	Operation string
 	Due       time.Time
+	Origin    Origin
 }
 
 // Daemon owns the listeners and the execution of the commands. The configuration must not be changed once the daemon is running
@@ -74,7 +77,7 @@ type Daemon struct {
 }
 
 func NewDaemon(conf Configuration, runner Runner) *Daemon {
-	return &Daemon{conf: conf, runner: runner, identity: localIdentity(), now: wallClock, executions: make(map[int]*execution)}
+	return &Daemon{conf: conf, runner: runner, identity: localIdentity(conf.Id), now: wallClock, executions: make(map[int]*execution)}
 }
 
 // wallClock returns the current time without its monotonic part, which may not progress while the host is suspended
@@ -89,6 +92,7 @@ func hasResumed(previous, now time.Time) bool { return now.Sub(previous) > RESUM
 func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	logger.Infof("Identifier of this host is [%s], its name is [%s]", colorer.Green(d.identity.Id), colorer.Green(d.identity.Hostname))
 
 	var listeners sync.WaitGroup
 	failures := make(chan error, len(d.conf.listenersConfiguration))
@@ -134,19 +138,19 @@ func (d *Daemon) listen(ctx context.Context, quit func(), listener ListenerConfi
 
 // Trigger starts the first command having this operation name, after DelayBeforeCommands (if active).
 // It never blocks, and returns false if nothing has been started
-func (d *Daemon) Trigger(ctx context.Context, operation string) bool {
-	return d.TriggerAfter(ctx, operation, 0)
+func (d *Daemon) Trigger(ctx context.Context, origin Origin, operation string) bool {
+	return d.TriggerAfter(ctx, origin, operation, 0)
 }
 
 // TriggerAfter is the same as Trigger, with a requested delay. DelayBeforeCommands remains the minimum
-func (d *Daemon) TriggerAfter(ctx context.Context, operation string, requestedDelay time.Duration) bool {
+func (d *Daemon) TriggerAfter(ctx context.Context, origin Origin, operation string, requestedDelay time.Duration) bool {
 	var delay time.Duration
 	if d.conf.DelayBeforeCommands.Active {
 		delay = d.conf.DelayBeforeCommands.Delay.Duration
 	}
 	for idx, command := range d.conf.Commands {
 		if command.Operation == operation {
-			return d.start(ctx, idx, max(delay, requestedDelay), requestedDelay > delay)
+			return d.start(ctx, origin, idx, max(delay, requestedDelay), requestedDelay > delay)
 		}
 	}
 	logger.Warningf("No command found for operation [%s]", colorer.Yellow(operation))
@@ -155,14 +159,14 @@ func (d *Daemon) TriggerAfter(ctx context.Context, operation string, requestedDe
 
 // TriggerDefault is the same as Trigger, for the default command and with the delay of AvoidDualUDPSending (if active).
 // The default command is not searched by name, as names may be empty or duplicated
-func (d *Daemon) TriggerDefault(ctx context.Context) bool {
+func (d *Daemon) TriggerDefault(ctx context.Context, origin Origin) bool {
 	var delay time.Duration
 	if d.conf.AvoidDualUDPSending.Active {
 		delay = d.conf.AvoidDualUDPSending.Delay.Duration
 	}
 	for idx, command := range d.conf.Commands {
 		if command.IsDefault {
-			return d.start(ctx, idx, delay, false)
+			return d.start(ctx, origin, idx, delay, false)
 		}
 	}
 	logger.Warningf("No default command found")
@@ -191,7 +195,7 @@ func (d *Daemon) Pending() []PendingOperation {
 	var pending []PendingOperation
 	for idx, current := range d.executions {
 		if current.requested && !current.running {
-			pending = append(pending, PendingOperation{Operation: d.conf.Commands[idx].Operation, Due: current.due})
+			pending = append(pending, PendingOperation{Operation: d.conf.Commands[idx].Operation, Due: current.due, Origin: current.origin})
 		}
 	}
 	slices.SortFunc(pending, func(a, b PendingOperation) int { return a.Due.Compare(b.Due) })
@@ -211,22 +215,22 @@ func (d *Daemon) Last() *LastOperation {
 
 // start executes a command in the background, unless the same one is already waiting or running.
 // A command waiting for a requested delay is however replaced, as it would otherwise block all other triggers for a long time
-func (d *Daemon) start(ctx context.Context, idx int, delay time.Duration, requested bool) bool {
+func (d *Daemon) start(ctx context.Context, origin Origin, idx int, delay time.Duration, requested bool) bool {
 	command := d.conf.Commands[idx]
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	if current := d.executions[idx]; current != nil {
 		if current.running || !current.requested {
-			logger.Infof("Operation [%s] is already awaiting or running, ignoring this trigger", colorer.Yellow(command.Operation))
+			logger.Infof("Operation [%s] is already awaiting or running, ignoring this trigger (%s)", colorer.Yellow(command.Operation), origin)
 			return false
 		}
-		logger.Infof("Operation [%s] was planned at [%s], it is replaced by this trigger", colorer.Yellow(command.Operation), current.due.Format(time.RFC3339))
+		logger.Infof("Operation [%s] was planned at [%s], it is replaced by this trigger (%s)", colorer.Yellow(command.Operation), current.due.Format(time.RFC3339), origin)
 		current.cancel()
 	}
 
-	logger.Infof("Executing [%s], default [%s], with preliminary delay of [%s]", colorer.Green(command.Operation), colorer.Green(strconv.FormatBool(command.IsDefault)), colorer.Green(delay))
+	logger.Infof("Executing [%s], triggered by [%s], default [%s], with preliminary delay of [%s]", colorer.Green(command.Operation), colorer.Green(origin), colorer.Green(strconv.FormatBool(command.IsDefault)), colorer.Green(delay))
 	waitCtx, cancel := context.WithCancel(ctx)
-	current := &execution{due: d.now().Add(delay), requested: requested, cancel: cancel}
+	current := &execution{origin: origin, due: d.now().Add(delay), requested: requested, cancel: cancel}
 	d.executions[idx] = current
 	go func() {
 		defer cancel()
@@ -270,7 +274,7 @@ func (d *Daemon) markRunning(waitCtx context.Context, idx int, current *executio
 		return nil
 	}
 	current.running = true
-	d.last = &LastOperation{Operation: d.conf.Commands[idx].Operation, Time: d.now(), Status: OPERATION_STATUS_RUNNING}
+	d.last = &LastOperation{Operation: d.conf.Commands[idx].Operation, Time: d.now(), Status: OPERATION_STATUS_RUNNING, Origin: current.origin}
 	return d.last
 }
 

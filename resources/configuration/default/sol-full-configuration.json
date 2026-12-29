@@ -1,4 +1,5 @@
 {
+    "Id": "",
     "Listeners": [
         "UDP:9",
         "HTTP:8009"
@@ -11,7 +12,9 @@
             "Operation": "sleep",
             "Command": "systemctl suspend",
             "Default": true,
-            "Type": "external"
+            "Type": "external",
+            "Sensitive": false,
+            "Comment": ""
         }
     ],
     "Auth": {
