@@ -199,13 +199,13 @@ curl -H "Authorization: Bearer MYSECRETKEY" http://<IP>:<HTTP PORT>/sleep
 
 `sol generate-configuration` generates a random key, mixing upper case, lower case and digits (the key is case-sensitive). HTTP is not encrypted : credentials may be read by somebody able to capture the network traffic, so only use this on a trusted network.
 
-Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis (by adding a `?format=JSON` to the request, one would retrieve a JSON result). JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
+Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis, by adding either a `?format=JSON` to the request or an `Accept: application/json` header (`?format=` wins if both are there). With `HTTPOutput : 'JSON'`, results are always in JSON. JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
 
 **LogLevel** defines the log level to use. Available values are NONE|OFF, DEBUG, INFO, WARN|WARNING, ERROR. Logs are just written to the stderr output. An error that prevents the daemon from starting, or that stops it, is always written, even with `OFF`.
 
 **BroadcastIP** defines the broadcast IP used by the /wol service. By default (or if empty), the packet is sent to the broadcast address of each local network.
 
-**Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed. The addresses of docker, virtual machines and interfaces without link are not announced, unless there is no other one ; the announced ones are in the logs.
+**Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed. The addresses of docker, virtual machines and interfaces without link are not announced, unless there is no other one ; the announced ones are in the logs. The announcement, readable by everybody on the network, contains the identifier and name of the host, its type of system (`linux`, `windows` or `darwin`), the name of this system (`Arch Linux`, `Windows 11 Pro`...), the version of the daemon, and the kind of authentication (without any credential).
 
 - Everybody on the network can read what is announced : name and identifier of the host, system, version, HTTP port, and type of authentication (never the commands, nor the credentials).
 - UDP port `5353` has to be allowed by the firewall.

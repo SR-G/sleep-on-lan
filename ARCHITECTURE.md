@@ -20,6 +20,7 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 | `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |
 | `origin.go` | What triggered a command: UDP, HTTP, the companion or Home Assistant |
 | `discovery.go` | Identity of the host, mDNS announcement of the HTTP listener |
+| `os_name.go` | Parsing of the operating system names, without any platform code |
 | `sleeper_linux.go`, `sleeper_windows.go`, `sleeper_darwin.go` | Platform contract (below) |
 | `local_address.go` | IP addresses of the host and their metadata (IP version, scope, kind of interface, main one) |
 | `utils_network.go` | Interfaces, magic packet encoding and sending |
@@ -40,7 +41,7 @@ Off by default. `listenHTTP` starts `announce` once its port is open (only the f
 
 Only interfaces that have a link, and are either `standard` or the main one, are announced (`announcedInterfaces`): clients, above all on the same computer, would otherwise use the address of a docker bridge. If there is none, all interfaces are announced. Each one is announced with its own addresses, at most one by type because `zeroconf` drops the first one when there are several (`announcedAddresses`).
 
-The service is `_sleep-on-lan._tcp.local`. TXT records, on which clients rely: `txtvers=1`, `id`, `name`, `os`, `version`, `auth` (`none`, `basic`, `key` or `basic,key`). They are public: never add commands or credentials.
+The service is `_sleep-on-lan._tcp.local`. TXT records, on which clients rely: `txtvers=1`, `id`, `name`, `os`, `version`, `auth` (`none`, `basic`, `key` or `basic,key`), and `osname` if known. `os` is the Go name (`linux`, `windows`, `darwin`), to be used by programs; `osname` (`Arch Linux`, `Windows 11 Pro`, `macOS 15`) is only for display and also in `GET /`. They are public: never add commands or credentials.
 
 `id` is also in `GET /`. It is the first available of:
 
@@ -59,6 +60,7 @@ Files are selected by Go's `_<goos>.go` filename suffix. Each platform must defi
 | `(*Configuration) RegisterDefaultCommand()` | Set `conf.Commands` when the user configured none |
 | `RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename` | System-wide configuration paths |
 | `readMachineId() (string, error)` | Raw identifier of the operating system: `/etc/machine-id`, `MachineGuid` (Windows registry), `IOPlatformUUID` (macOS). An error is not a problem, see [Discovery contract](#discovery-contract) |
+| `readOsName() (string, error)` | Name of the operating system, for display: `os-release` file, Windows registry, `sw_vers` (macOS). It is public: no patch level. An error is not a problem |
 | `ExecuteCommand(CommandConfiguration) error` | Run a command according to its type. The result is only logged by `start` (`daemon.go`) |
 
 | | Default commands | Types supported |
@@ -67,7 +69,7 @@ Files are selected by Go's `_<goos>.go` filename suffix. Each platform must defi
 | macOS | `sleep` (`/usr/bin/pmset sleepnow`) | `external` |
 | Windows | `sleep` (default), `hibernate`, `shutdown` | `internal-dll`, `external` |
 
-Any other target fails to compile on exactly these four symbols.
+Any other target fails to compile on exactly these five symbols.
 
 ## Behaviour worth knowing
 

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/xml"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"runtime"
@@ -76,6 +77,7 @@ type RestResult struct {
 	Id                   string   `xml:"id"`
 	Hostname             string   `xml:"hostname"`
 	Os                   string   `xml:"os"`
+	OsName               string   `xml:"os-name,omitempty" json:",omitempty"`
 	Hosts                RestResultHosts
 	Listeners            RestResultListeners
 	Commands             RestResultCommands
@@ -176,12 +178,47 @@ func findOperationConflicts(commands []CommandConfiguration) []string {
 // requires defined interface ...
 // }
 
+// prefersJSON tells whether the "Accept" headers ask for JSON rather than XML. Wildcards ask for nothing in particular
+func prefersJSON(request *http.Request) bool {
+	var jsonQuality, xmlQuality float64
+	for _, accepted := range strings.Split(strings.Join(request.Header.Values(echo.HeaderAccept), ","), ",") {
+		mediaType, params, err := mime.ParseMediaType(accepted)
+		if err != nil {
+			continue
+		}
+		quality := 1.0
+		if value, ok := params["q"]; ok {
+			if quality, err = strconv.ParseFloat(value, 64); err != nil {
+				continue
+			}
+		}
+		switch mediaType {
+		case echo.MIMEApplicationJSON:
+			jsonQuality = max(jsonQuality, quality)
+		case echo.MIMEApplicationXML, echo.MIMETextXML:
+			xmlQuality = max(xmlQuality, quality)
+		}
+	}
+	return jsonQuality > xmlQuality
+}
+
+// wantsJSON : the configuration, then the "format" parameter, then the "Accept" header
+func (d *Daemon) wantsJSON(c *echo.Context) bool {
+	if strings.EqualFold(d.conf.HTTPOutput, "JSON") {
+		return true
+	}
+	if format := c.QueryParam("format"); format != "" {
+		return strings.EqualFold(format, "JSON")
+	}
+	return prefersJSON(c.Request())
+}
+
 func (d *Daemon) renderResult(c *echo.Context, status int, result interface{}) error {
 	// c.Response().Header().Set(echo.HeaderContentType, echo.MIMEApplicationXMLCharsetUTF8) // echo.MIMETextXMLCharsetUTF8)
 
 	// Proper formatting per what is expected in the query
-	format := c.QueryParam("format")
-	if strings.EqualFold(d.conf.HTTPOutput, "JSON") || strings.EqualFold(format, "JSON") {
+	c.Response().Header().Add(echo.HeaderVary, echo.HeaderAccept)
+	if d.wantsJSON(c) {
 		c.Response().Header().Set(echo.HeaderContentType, echo.MIMEApplicationJSONCharsetUTF8)
 		return c.JSONPretty(status, result, "  ")
 	} else {
@@ -299,6 +336,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		result.Id = d.identity.Id
 		result.Hostname = d.identity.Hostname
 		result.Os = runtime.GOOS
+		result.OsName = d.identity.OsName
 		result.Hosts = RestResultHosts{}
 		result.Listeners = RestResultListeners{}
 		result.Commands = RestResultCommands{}

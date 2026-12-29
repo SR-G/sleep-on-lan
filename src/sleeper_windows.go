@@ -105,3 +105,17 @@ func readMachineId() (string, error) {
 	value, _, err := key.GetStringValue("MachineGuid")
 	return value, err
 }
+
+func readOsName() (string, error) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return "", err
+	}
+	defer key.Close()
+	productName, _, err := key.GetStringValue("ProductName")
+	if err != nil {
+		return "", err
+	}
+	build, _, err := key.GetStringValue("CurrentBuildNumber")
+	return windowsName(productName, build), err
+}

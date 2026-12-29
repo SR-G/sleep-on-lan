@@ -16,12 +16,12 @@ func TestHTTPOrigin(t *testing.T) {
 	for userAgent, want := range map[string]string{
 		"":                                    SOURCE_HTTP,
 		"curl/8.0":                            SOURCE_HTTP,
-		"sleep-on-lan-companion":              SOURCE_COMPANION,
-		"sleep-on-lan-companion/1.0 (x)":      SOURCE_COMPANION,
+		"sleep-on-lan-companion":              SOURCE_HTTP_COMPANION,
+		"sleep-on-lan-companion/1.0 (x)":      SOURCE_HTTP_COMPANION,
 		"sleep-on-lan-companion-fake":         SOURCE_HTTP,
 		"curl/8.0 sleep-on-lan-companion":     SOURCE_HTTP,
-		"sleep-on-lan-homeassistant":          SOURCE_HOMEASSISTANT,
-		"sleep-on-lan-homeassistant/1.0 (x)":  SOURCE_HOMEASSISTANT,
+		"sleep-on-lan-homeassistant":          SOURCE_HTTP_HOMEASSISTANT,
+		"sleep-on-lan-homeassistant/1.0 (x)":  SOURCE_HTTP_HOMEASSISTANT,
 		"sleep-on-lan-homeassistant-fake":     SOURCE_HTTP,
 		"curl/8.0 sleep-on-lan-homeassistant": SOURCE_HTTP,
 	} {
@@ -38,7 +38,7 @@ func TestHTTPOrigin(t *testing.T) {
 func TestOriginOnTheIndexPage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := NewDaemon(testConfiguration(), instantRunner{})
-		companion := func(r *http.Request) { r.Header.Set("User-Agent", COMPANION_USER_AGENT) }
+		companion := func(r *http.Request) { r.Header.Set("User-Agent", USER_AGENT_SLEEP_ON_LAN_COMPANION) }
 		index := func() (result RestResult) {
 			body := request(t.Context(), d, "/?format=JSON", nil).Body.String()
 			if err := json.Unmarshal([]byte(body), &result); err != nil {
@@ -51,7 +51,7 @@ func TestOriginOnTheIndexPage(t *testing.T) {
 		}
 
 		request(t.Context(), d, "/halt?delay=1h", companion)
-		if pending := index().Pending.Operations; len(pending) != 1 || pending[0].Origin != SOURCE_COMPANION {
+		if pending := index().Pending.Operations; len(pending) != 1 || pending[0].Origin != SOURCE_HTTP_COMPANION {
 			t.Errorf("got %+v", pending)
 		}
 		// Replaced by another trigger
@@ -64,7 +64,7 @@ func TestOriginOnTheIndexPage(t *testing.T) {
 		request(t.Context(), d, "/halt", companion)
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if last := index().LastOperation; last == nil || last.Origin != SOURCE_COMPANION {
+		if last := index().LastOperation; last == nil || last.Origin != SOURCE_HTTP_COMPANION {
 			t.Errorf("got %+v", last)
 		}
 		if body := request(t.Context(), d, "/", nil).Body.String(); !strings.Contains(body, `origin="companion"`) {

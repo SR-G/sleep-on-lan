@@ -26,9 +26,11 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - Delayed commands (`/sleep?delay=30m`), that can be dropped with `/cancel`.
 - `/noop` endpoint, which executes nothing, to check that a daemon is reachable and reacts.
 - Commands may be flagged as `Sensitive` (sleep-on-lan-companion then asks for a confirmation), and described with a `Comment`.
+- The name of the operating system (`Arch Linux`, `Windows 11 Pro`, `macOS 15`...) is on the index page and in the discovery announcement.
 - The index page also displays the identifier, name and system of the host, the pending commands, and the last executed command with its status.
 - The index page and the startup logs describe each IP address : interface, IP version, scope, kind (`docker`, `vpn`...), whether the interface has a link, and whether it is the main address.
 - Binary for 32-bit x86 Linux ([#55](https://github.com/SR-G/sleep-on-lan/issues/55)).
+- Results are in JSON when the request has an `Accept: application/json` header, like with `?format=JSON`.
 - HTTP endpoints work with or without a trailing slash (`/sleep` and `/sleep/`).
 - `/wol/<mac>` also accepts MAC addresses written with dashes (`aa-bb-cc-dd-ee-ff`).
 - More configuration mistakes are reported at startup : no default command or several ones, duplicated operations, operations named like a built-in route, invalid ports, invalid delays.

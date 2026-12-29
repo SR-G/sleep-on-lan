@@ -46,3 +46,13 @@ func readMachineId() (string, error) {
 	}
 	return string(found[1]), nil
 }
+
+func readOsName() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "/usr/bin/sw_vers", "-productVersion").Output()
+	if err != nil {
+		return "", err
+	}
+	return macOSName(string(output)), nil
+}

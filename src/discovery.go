@@ -26,6 +26,7 @@ const (
 
 	// A DNS label is limited to 63 bytes. The name of the announcement contains both the host name and the identifier
 	maxAnnouncedHostname = 50
+	maxAnnouncedOsName   = 50
 	maxInstanceHostname  = 63 - MAX_ID_LENGTH - len(" ()")
 )
 
@@ -36,6 +37,7 @@ var validId = regexp.MustCompile(fmt.Sprintf(`^[A-Za-z0-9][A-Za-z0-9_-]{0,%d}$`,
 type Identity struct {
 	Id       string
 	Hostname string
+	OsName   string // for display only ("Arch Linux", "Windows 11 Pro"...), empty if unknown
 }
 
 // newIdentity uses the configured identifier if there is a valid one, the identifier of the operating system otherwise,
@@ -95,7 +97,11 @@ func localIdentity(configuredId string) Identity {
 	for _, inter := range GetInterfaces() {
 		addresses = append(addresses, inter.HardwareAddr)
 	}
-	return newIdentity(configuredId, machineId, hostname, addresses)
+	identity := newIdentity(configuredId, machineId, hostname, addresses)
+	if identity.OsName, err = readOsName(); err != nil {
+		logger.Debugf("Can't read the name of the operating system : %v", err)
+	}
+	return identity
 }
 
 // truncate keeps at most size bytes, without cutting a character
@@ -119,6 +125,9 @@ func (d *Daemon) newDiscoveryService(port int) *zeroconf.Service {
 		"os=" + runtime.GOOS,
 		"version=" + Version.GetVersion(),
 		"auth=" + d.conf.Auth.modes(),
+	}
+	if d.identity.OsName != "" {
+		service.Text = append(service.Text, "osname="+truncate(d.identity.OsName, maxAnnouncedOsName))
 	}
 	return service
 }

@@ -38,3 +38,15 @@ func readMachineId() (string, error) {
 	}
 	return string(content), err
 }
+
+func readOsName() (string, error) {
+	content, err := os.ReadFile("/etc/os-release")
+	if err != nil {
+		var other error
+		content, other = os.ReadFile("/usr/lib/os-release")
+		if other != nil {
+			return "", errors.Join(err, other)
+		}
+	}
+	return parseOsRelease(string(content)), nil
+}
