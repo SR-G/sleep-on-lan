@@ -196,7 +196,7 @@ The key is sent in an additional HTTP header, and is never accepted in the URL :
 curl -H "Authorization: Bearer MYSECRETKEY" http://<IP>:<HTTP PORT>/sleep
 ```
 
-`sol generate-configuration` generates a random key. HTTP is not encrypted : credentials may be read by somebody able to capture the network traffic, so only use this on a trusted network.
+`sol generate-configuration` generates a random key, mixing upper case, lower case and digits (the key is case-sensitive). HTTP is not encrypted : credentials may be read by somebody able to capture the network traffic, so only use this on a trusted network.
 
 Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis (by adding a `?format=JSON` to the request, one would retrieve a JSON result). JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
 

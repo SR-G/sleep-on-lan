@@ -12,7 +12,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - Existing `sol.json` files remain valid.
 - Windows 10 / Windows Server 2016 or later is now needed, due to the upgrade of the `go` toolchain.
 - When the daemon can't start (configuration errors, or port already used with `ExitIfAnyPortIsAlreadyUsed`), the exit code is no longer `0`.
-- Configurations created by `generate-configuration` now contain a random key, which HTTP requests then need. Existing files, and daemons without configuration file, are not concerned.
+- Configurations created by `generate-configuration` now contain a random key (case-sensitive), which HTTP requests then need. Existing files, and daemons without configuration file, are not concerned.
 - `BroadcastIP` is now empty by default : `/wol/<mac>` uses the broadcast address of each local network, instead of `192.168.255.255`, which does not work on most of them. If your `sol.json` contains this value, empty it to benefit from this.
 - `/state/ip/<ip>` returns `unknown` instead of `offline` when the ping can't be sent (missing rights, for example).
 

@@ -237,6 +237,21 @@ func TestGeneratedConfiguration(t *testing.T) {
 	}
 }
 
+func TestGeneratedKeysMixCases(t *testing.T) {
+	var keys strings.Builder
+	for range 100 {
+		keys.WriteString(generateKey())
+	}
+	for _, characters := range []string{"ABCDEFGH", "abcdefgh", "23456789"} {
+		if !strings.ContainsAny(keys.String(), characters) {
+			t.Errorf("none of %s in 100 keys", characters)
+		}
+	}
+	if strings.ContainsAny(keys.String(), "0O1Il") {
+		t.Error("ambiguous character found")
+	}
+}
+
 func TestDiscoveryAndKeyConfiguration(t *testing.T) {
 	tests := []struct {
 		json     string

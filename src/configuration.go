@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"os"
 	"slices"
 	"strconv"
@@ -110,8 +111,18 @@ func (a AuthConfiguration) String() string {
 	return result + "}"
 }
 
-// generateKey returns a random key (80 bits), short enough to be typed by hand
-func generateKey() string { return rand.Text()[:16] }
+// Upper case, lower case and digits, without the characters that look alike (0/O, 1/I/l)
+const keyAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+
+// generateKey returns a random key (93 bits), short enough to be typed by hand
+func generateKey() string {
+	key := make([]byte, 16)
+	for i := range key {
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(keyAlphabet)))) // never fails with rand.Reader
+		key[i] = keyAlphabet[n.Int64()]
+	}
+	return string(key)
+}
 
 type CommandConfiguration struct {
 	Operation   string `json:"Operation"`
