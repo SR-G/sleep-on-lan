@@ -14,12 +14,16 @@ var testOrigin = Origin{Source: SOURCE_HTTP, Address: "10.0.0.2:1234"}
 
 func TestHTTPOrigin(t *testing.T) {
 	for userAgent, want := range map[string]string{
-		"":                                SOURCE_HTTP,
-		"curl/8.0":                        SOURCE_HTTP,
-		"sleep-on-lan-companion":          SOURCE_COMPANION,
-		"sleep-on-lan-companion/1.0 (x)":  SOURCE_COMPANION,
-		"sleep-on-lan-companion-fake":     SOURCE_HTTP,
-		"curl/8.0 sleep-on-lan-companion": SOURCE_HTTP,
+		"":                                    SOURCE_HTTP,
+		"curl/8.0":                            SOURCE_HTTP,
+		"sleep-on-lan-companion":              SOURCE_COMPANION,
+		"sleep-on-lan-companion/1.0 (x)":      SOURCE_COMPANION,
+		"sleep-on-lan-companion-fake":         SOURCE_HTTP,
+		"curl/8.0 sleep-on-lan-companion":     SOURCE_HTTP,
+		"sleep-on-lan-homeassistant":          SOURCE_HOMEASSISTANT,
+		"sleep-on-lan-homeassistant/1.0 (x)":  SOURCE_HOMEASSISTANT,
+		"sleep-on-lan-homeassistant-fake":     SOURCE_HTTP,
+		"curl/8.0 sleep-on-lan-homeassistant": SOURCE_HTTP,
 	} {
 		request, _ := http.NewRequest(http.MethodGet, "/", nil)
 		request.RemoteAddr = "10.0.0.2:1234"

@@ -87,6 +87,7 @@ Each local IP address is described on the index page (and in the logs at startup
 - `udp` : a network packet
 - `http` : a REST request
 - `companion` : a REST request sent by sleep-on-lan-companion (recognized by its `User-Agent` header, `sleep-on-lan-companion` : this is only an information, which any client can imitate)
+- `homeassistant` : a REST request sent by the [Home Assistant integration](#home-assistant) (recognized in the same way, with `sleep-on-lan-homeassistant`)
 
 The logs also contain the IP address of the sender, including for the triggers that were ignored.
 
@@ -519,6 +520,12 @@ Another way to sleep a windows computer remotely :
 ### Other similar projects
 
 - [Sleep On Lan](https://github.com/philipnrmn/sleeponlan) (pure java implementation, magic anti-packet starts with 6 * 0x00 instead of 6 * 0xFF)
+
+### Home Assistant
+
+A dedicated integration, sleep-on-lan-homeassistant, displays the computers running Sleep-On-LAN in Home Assistant, wakes them up and triggers their commands. It needs version 2.0.0 of the daemon, with a HTTP listener.
+
+With `"Discovery" : { "Active" : true }` in the configuration of the daemon, Home Assistant finds it automatically. Otherwise, add it with its IP address and its HTTP port. No MQTT broker is needed.
 
 ### OpenHab v2 configuration
 

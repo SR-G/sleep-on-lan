@@ -18,7 +18,7 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 | `configuration.go` | JSON model, defaults, validation |
 | `listener_udp.go` | UDP loop, MAC extraction and matching |
 | `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |
-| `origin.go` | What triggered a command: UDP, HTTP or the companion |
+| `origin.go` | What triggered a command: UDP, HTTP, the companion or Home Assistant |
 | `discovery.go` | Identity of the host, mDNS announcement of the HTTP listener |
 | `sleeper_linux.go`, `sleeper_windows.go`, `sleeper_darwin.go` | Platform contract (below) |
 | `local_address.go` | IP addresses of the host and their metadata (IP version, scope, kind of interface, main one) |
@@ -84,7 +84,7 @@ Any other target fails to compile on exactly these four symbols.
 - **A packet read after the command has ended still triggers it again.** Many senders emit several packets, a recurring source of "goes back to sleep after waking" reports (#22, #59). `AvoidDualUDPSending` widens the protected window by its delay.
 - **`Sensitive` and `Comment` change nothing in the daemon**: they are only returned by `GET /`, for the clients. A sensitive command is not protected.
 - `LastOperation` in `GET /` never contains the error, which may include the output of the command.
-- **`Origin` is declarative**: the companion is recognized by its `User-Agent`, so never base a permission on it. The address of the sender is only logged, not returned by `GET /`, which may be public.
+- **`Origin` is declarative**: the companion and the Home Assistant integration are recognized by their `User-Agent`, so never base a permission on it. The address of the sender is only logged, not returned by `GET /`, which may be public.
 - `/wol/:mac` sends to the broadcast address of each local network, unless `BroadcastIP` is set.
 - `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps; `AvoidDualUDPSending` applies to UDP only.
 - `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work. It returns stdout and stderr together, which are logged if the command fails.

@@ -22,7 +22,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - Optional authentication with a simple key (`Auth.Key`), sent in the `Authorization: Bearer <key>` header.
 - Optional discovery (`Discovery.Active`, off by default) : the daemon announces itself on the local network through mDNS, for sleep-on-lan-companion. The addresses of docker networks and virtual machines are not announced.
 - Each host has a stable identifier, used by sleep-on-lan-companion. It is computed, or defined through `Id`. As `generate-configuration` writes it, empty it before copying the file to another host.
-- The origin of the commands (`udp`, `http` or `companion`) is on the index page, for the last command and the pending ones. The logs also contain the IP address of the sender.
+- The origin of the commands (`udp`, `http`, `companion` or `homeassistant`) is on the index page, for the last command and the pending ones. The logs also contain the IP address of the sender.
 - Delayed commands (`/sleep?delay=30m`), that can be dropped with `/cancel`.
 - `/noop` endpoint, which executes nothing, to check that a daemon is reachable and reacts.
 - Commands may be flagged as `Sensitive` (sleep-on-lan-companion then asks for a confirmation), and described with a `Comment`.
