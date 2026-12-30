@@ -15,7 +15,7 @@ func Execute(command string) (bool, string, error) {
 	}
 	parts := strings.Fields(command)
 	if len(parts) == 0 {
-		return false, "", fmt.Errorf("empty command received")
+		return false, "", fmt.Errorf("no tokens in command")
 	}
 	head := parts[0]
 	parts = parts[1:]

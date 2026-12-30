@@ -149,7 +149,7 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 	fullConfigurationFileName, err := determineConfigurationFileName(options)
 	if err != nil {
 		// One line per log, whereas joined errors are separated by line breaks
-		logger.Criticalf("Stopping daemon due to configuration errors : %s", colorer.Red(strings.ReplaceAll(err.Error(), "\n", " ; ")))
+		logger.Criticalf("Stopping daemon due to wrong or inaccessible configuration file : %s", colorer.Red(strings.ReplaceAll(err.Error(), "\n", " ; ")))
 		return argweave.OS_EXIT_OPTIONS_IN_ERROR
 	}
 
