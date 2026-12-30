@@ -31,3 +31,31 @@ func TestConfigurationFileFromCommandLine(t *testing.T) {
 		t.Errorf("existing file : got [%s], error [%v]", found, err)
 	}
 }
+
+func TestGenerateConfigurationFile(t *testing.T) {
+	fileName := filepath.Join(t.TempDir(), "sol.json")
+	options := CommandLineOptions{ConfigurationFileName: fileName}
+	if exitCode := executeCommandGenerateConfiguration(options); exitCode != argweave.OS_EXIT_OK {
+		t.Fatalf("exit code %d", exitCode)
+	}
+	content, err := os.ReadFile(fileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadConfiguration(fileName); err != nil {
+		t.Errorf("generated file refused : %v", err)
+	}
+
+	// The existing file, and thus its key, is kept
+	if exitCode := executeCommandGenerateConfiguration(options); exitCode != argweave.OS_EXIT_INTERNAL_ERROR {
+		t.Errorf("existing file : exit code %d", exitCode)
+	}
+	if after, err := os.ReadFile(fileName); err != nil || string(after) != string(content) {
+		t.Errorf("existing file changed, error [%v]", err)
+	}
+
+	options.ConfigurationFileName = filepath.Join(t.TempDir(), "missing", "sol.json")
+	if exitCode := executeCommandGenerateConfiguration(options); exitCode != argweave.OS_EXIT_INTERNAL_ERROR {
+		t.Errorf("missing folder : exit code %d", exitCode)
+	}
+}

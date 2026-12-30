@@ -50,6 +50,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - JSON and XML results are sent with the right content type.
 - Operations containing a sub-`/` can be triggered through HTTP.
 - `generate-configuration` includes the default commands on Windows.
+- `generate-configuration` returns the exit code `1` when the file already exists or can't be written, instead of `0`.
 - The HTTP password is no longer written in clear text in the `DEBUG` logs.
 - On Windows, a sleep, hibernate or shutdown refused by the system is now logged as an error, with its reason. So is an `internal-dll` command whose operation is not `sleep`, `hibernate` or `shutdown`, which was silently ignored.
 

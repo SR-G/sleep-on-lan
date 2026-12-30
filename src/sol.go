@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -46,44 +47,39 @@ func generateConfiguration() ([]byte, error) {
 	return json.MarshalIndent(c, "", "    ")
 }
 
-// Sub-command : generate JSON blank configuration (init)
+// Sub-command : generate JSON blank configuration (init), on the console or in the file given with --config.
+// An existing file is never replaced
 func executeCommandGenerateConfiguration(options CommandLineOptions) int {
 	b, err := generateConfiguration()
 	if err != nil {
 		logger.Errorf("Can't create JSON content for default content : %v", err)
-	} else {
-		// Check which configuration file to use (either from --config, either sol.json file alongside the binary, either default values)
-		if options.ConfigurationFileName == "" {
-			// Write bytes on console (default behavior when -c is not used), on stdout and not stderr, hence the dedicated color.New()
-			fmt.Println("Example of possible default configuration (to be stored alongside sol binary in a filename like [" + color.New().Green("sol.json") + "])")
-			fmt.Print(string(b))
-		} else {
-			// Write bytes on disk (if possible)
-			if _, err := os.Stat(options.ConfigurationFileName); err == nil {
-				logger.Errorf("Can't generate default JSON configuration info [" + colorer.Red(options.ConfigurationFileName) + "] : file already exist")
-			} else {
-				logger.Debugf("Writing default JSON configuration into [" + colorer.Green(options.ConfigurationFileName) + "]")
-
-				// Only readable by its owner, as it contains the key
-				file, err := os.OpenFile(options.ConfigurationFileName, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0600)
-				if err != nil {
-					logger.Errorf("Can't write file [%s] : %v", colorer.Red(options.ConfigurationFileName), err)
-					return argweave.OS_EXIT_INTERNAL_ERROR
-				}
-				defer file.Close()
-
-				// Create blank configuration (with default values) and write bytes to file
-				bytesWritten, err := file.Write(b)
-				if err != nil {
-					logger.Errorf("Can't write JSON content into [%s] : %v", colorer.Red(options.ConfigurationFileName), err)
-					return argweave.OS_EXIT_INTERNAL_ERROR
-				} else {
-					logger.Debugf("Bytes written : " + strconv.Itoa(bytesWritten))
-				}
-			}
-		}
+		return argweave.OS_EXIT_INTERNAL_ERROR
 	}
 
+	fileName := options.ConfigurationFileName
+	if fileName == "" {
+		// Write bytes on console (default behavior when -c is not used), on stdout and not stderr, hence the dedicated color.New()
+		fmt.Println("Example of possible default configuration (to be stored alongside sol binary in a filename like [" + color.New().Green("sol.json") + "])")
+		fmt.Print(string(b))
+		return argweave.OS_EXIT_OK
+	}
+
+	logger.Debugf("Writing default JSON configuration into [%s]", colorer.Green(fileName))
+	// Only readable by its owner, as it contains the key
+	file, err := os.OpenFile(fileName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, fs.ErrExist) {
+		logger.Errorf("Can't generate default JSON configuration into [%s] : file already exists", colorer.Red(fileName))
+		return argweave.OS_EXIT_INTERNAL_ERROR
+	}
+	if err != nil {
+		logger.Errorf("Can't write file [%s] : %v", colorer.Red(fileName), err)
+		return argweave.OS_EXIT_INTERNAL_ERROR
+	}
+	_, err = file.Write(b)
+	if err := errors.Join(err, file.Close()); err != nil {
+		logger.Errorf("Can't write JSON content into [%s] : %v", colorer.Red(fileName), err)
+		return argweave.OS_EXIT_INTERNAL_ERROR
+	}
 	return argweave.OS_EXIT_OK
 }
 
