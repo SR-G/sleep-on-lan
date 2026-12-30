@@ -25,6 +25,10 @@
     "Discovery": {
         "Active": false
     },
+    "TLS": {
+        "CertFile": "",
+        "KeyFile": ""
+    },
     "HTTPOutput": "XML",
     "AvoidDualUDPSending": {
         "Active": false,

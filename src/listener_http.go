@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/xml"
 	"fmt"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -133,8 +135,9 @@ const (
 // Built-in routes that, unlike the previous ones, never replace a configured command having the same name :
 // existing configurations may already use these names
 const (
-	ROUTE_CANCEL = "cancel"
-	ROUTE_NOOP   = "noop"
+	ROUTE_CANCEL      = "cancel"
+	ROUTE_NOOP        = "noop"
+	ROUTE_CERTIFICATE = "certificate" // the only one without authentication
 )
 
 type RestStateResult struct {
@@ -160,7 +163,7 @@ func findOperationConflicts(commands []CommandConfiguration) []string {
 		case ROUTE_QUIT, ROUTE_STATE_LOCAL, ROUTE_STATE_LOCAL_ONLINE, ROUTE_STATE_IP, ROUTE_WOL:
 			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] has the same name as a built-in route, command [%s] won't be available through HTTP", operation, command.Command))
 			continue
-		case ROUTE_CANCEL, ROUTE_NOOP:
+		case ROUTE_CANCEL, ROUTE_NOOP, ROUTE_CERTIFICATE:
 			conflicts = append(conflicts, fmt.Sprintf("Operation [%s] has the same name as a built-in route, which is thus not available (command [%s] is)", operation, command.Command))
 		}
 		if seen[operation] {
@@ -324,8 +327,22 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	// e.Static("/", "public")
 	// e.Use(middleware.Gzip())
 
+	hasOperation := func(name string) bool {
+		return slices.ContainsFunc(d.conf.Commands, func(command CommandConfiguration) bool { return command.Operation == name })
+	}
+
 	if !d.conf.Auth.isEmpty() {
-		e.Use(d.conf.Auth.authenticate)
+		e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+			authenticated := d.conf.Auth.authenticate(next)
+			return func(c *echo.Context) error {
+				// Clients need the certificate before being able to send their credentials safely. Path() is the registered route, not the URL.
+				// A configured command having this name is not public
+				if c.Path() == "/"+ROUTE_CERTIFICATE && !hasOperation(ROUTE_CERTIFICATE) {
+					return next(c)
+				}
+				return authenticated(c)
+			}
+		})
 	}
 
 	route := "/"
@@ -398,10 +415,6 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		})
 	}
 
-	hasOperation := func(name string) bool {
-		return slices.ContainsFunc(d.conf.Commands, func(command CommandConfiguration) bool { return command.Operation == name })
-	}
-
 	if !hasOperation(ROUTE_CANCEL) {
 		route := "/" + ROUTE_CANCEL
 		routes = append(routes, route)
@@ -418,6 +431,19 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		e.GET(route, func(c *echo.Context) error {
 			logger.Infof("Noop command triggered from [%s], nothing to execute", colorer.Green(c.Request().RemoteAddr))
 			return d.renderResult(c, http.StatusOK, &RestOperationResult{Operation: ROUTE_NOOP, Result: true})
+		})
+	}
+
+	if !hasOperation(ROUTE_CERTIFICATE) {
+		route := "/" + ROUTE_CERTIFICATE
+		routes = append(routes, route)
+		e.GET(route, func(c *echo.Context) error {
+			content := d.certificate.publicPEM()
+			if content == nil {
+				return c.String(http.StatusNotFound, "No self-signed certificate on this host")
+			}
+			c.Response().Header().Set(echo.HeaderContentDisposition, `attachment; filename="sol-`+d.identity.Id+`.crt"`)
+			return c.Blob(http.StatusOK, "application/x-x509-ca-cert", content)
 		})
 	}
 
@@ -488,11 +514,16 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	return e
 }
 
-func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int) error {
+// listenHTTP serves HTTPS if tlsConfig is not nil. Only HTTP is announced, as the existing clients expect it
+func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int, tlsConfig *tls.Config) error {
+	nature := LISTENER_HTTP
+	if tlsConfig != nil {
+		nature = LISTENER_HTTPS
+	}
 	if d.conf.Auth.isEmpty() {
-		logger.Infof("HTTP starting on port [%s], without auth", colorer.Green(port))
+		logger.Infof("%s starting on port [%s], without auth", nature, colorer.Green(port))
 	} else {
-		logger.Infof("HTTP starting on port [%s], with auth activated [%s] : %s", colorer.Green(port), colorer.Green(d.conf.Auth.modes()), d.conf.Auth)
+		logger.Infof("%s starting on port [%s], with auth activated [%s] : %s", nature, colorer.Green(port), colorer.Green(d.conf.Auth.modes()), d.conf.Auth)
 	}
 
 	// The announcement has to be withdrawn before the end of the process, or if the server fails
@@ -504,14 +535,20 @@ func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int) error {
 	// Not e.Start() : it handles SIGINT / SIGTERM by itself, whereas this is up to main()
 	server := echo.StartConfig{
 		Address:         ":" + strconv.Itoa(port),
+		TLSConfig:       tlsConfig,
 		HideBanner:      true,
 		HidePort:        true,
 		GracefulTimeout: HTTP_SHUTDOWN_TIMEOUT,
 		// Only called once the port is really open
 		ListenerAddrFunc: func(addr net.Addr) {
-			if tcpAddr, ok := addr.(*net.TCPAddr); ok {
+			if tcpAddr, ok := addr.(*net.TCPAddr); ok && tlsConfig == nil {
 				announcer.Go(func() { d.announce(ctx, tcpAddr.Port) })
 			}
+		},
+		// Otherwise written in JSON whatever the log level is. Frequent with HTTPS : clients refusing a self-signed certificate, for example
+		BeforeServeFunc: func(server *http.Server) error {
+			server.ErrorLog = slog.NewLogLogger(logger.handler, slog.LevelWarn)
+			return nil
 		},
 		OnShutdownError: func(err error) { logger.Warningf("Some HTTP requests were interrupted : %v", err) },
 	}

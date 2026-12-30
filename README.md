@@ -49,6 +49,7 @@ http://127.0.0.1:8009/sleep                          // remotely sleep this comp
 http://127.0.0.1:8009/sleep?delay=30m                // same thing, but in 30 minutes
 http://127.0.0.1:8009/cancel                         // drops the commands that are still waiting for their delay
 http://127.0.0.1:8009/noop                           // does nothing, to check that the daemon is reachable and reacts
+http://127.0.0.1:8009/certificate                    // downloads the self-signed certificate of the HTTPS listener, without authentication
 http://127.0.0.1:8009/quit                           // sleep-on-lan will be exited
 http://127.0.0.1:8009/wol/c4:d9:87:7a:78:35          // sends a wake-on-lan magic packet on the network to the provided mac address
 http://127.0.0.1:8009/state/local                    // will output the local state of that server, in order to remotely knows if the server is alive or not
@@ -67,7 +68,7 @@ Any command accepts a `delay` (`90s`, `30m`, `1h30m`... up to 24 hours) :
 - Delayed commands are forgotten if the computer is suspended in the meantime, or if the daemon is restarted.
 - Versions older than 2.0.0 ignore this parameter and execute the command immediately.
 
-`/noop` executes nothing, but needs the same authentication as the other endpoints : use it to validate the network, the credentials and the daemon at once.
+`/noop` executes nothing, but needs the same authentication as the other endpoints (only `/certificate` needs none, see [HTTPS](#https)) : use it to validate the network, the credentials and the daemon at once.
 
 Each local IP address is described on the index page (and in the logs at startup) :
 
@@ -153,6 +154,8 @@ Content of configuration is as follow (everything is optional / below is the who
 - UDP:&lt;port&gt;  : will listen on the provided port 
 - HTTP        : will listen on the default port (= 8009)
 - HTTP:&lt;port&gt; : will listen on the provided port
+- HTTPS        : will listen on the default port (= 8443), see [HTTPS](#https)
+- HTTPS:&lt;port&gt; : will listen on the provided port
 
 Several listeners may be defined (e.g., "UDP:7", "UDP:9", "HTTP:8009")
 
@@ -197,7 +200,7 @@ The key is sent in an additional HTTP header, and is never accepted in the URL :
 curl -H "Authorization: Bearer MYSECRETKEY" http://<IP>:<HTTP PORT>/sleep
 ```
 
-`sol generate-configuration` generates a random key, mixing upper case, lower case and digits (the key is case-sensitive). HTTP is not encrypted : credentials may be read by somebody able to capture the network traffic, so only use this on a trusted network.
+`sol generate-configuration` generates a random key, mixing upper case, lower case and digits (the key is case-sensitive). HTTP is not encrypted : credentials may be read by somebody able to capture the network traffic, so only use this on a trusted network, or use [HTTPS](#https).
 
 Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis, by adding either a `?format=JSON` to the request or an `Accept: application/json` header (`?format=` wins if both are there). With `HTTPOutput : 'JSON'`, results are always in JSON. JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
 
@@ -205,9 +208,12 @@ Default output from REST command is `XML` but may be switched from a configurati
 
 **BroadcastIP** defines the broadcast IP used by the /wol service. By default (or if empty), the packet is sent to the broadcast address of each local network.
 
+**TLS** defines the certificate of the `HTTPS` listeners, see [HTTPS](#https). By default (or if empty), a self-signed one is created.
+
 **Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed. The addresses of docker, virtual machines and interfaces without link are not announced, unless there is no other one ; the announced ones are in the logs. The announcement, readable by everybody on the network, contains the identifier and name of the host, its type of system (`linux`, `windows` or `darwin`), the name of this system (`Arch Linux`, `Windows 11 Pro`...), the version of the daemon, and the kind of authentication (without any credential).
 
 - Everybody on the network can read what is announced : name and identifier of the host, system, version, HTTP port, and type of authentication (never the commands, nor the credentials).
+- The announced port is always the HTTP one : a daemon with only an `HTTPS` listener is not announced. If there is also an `HTTPS` listener, its port (`https`) is added, and the SHA-256 fingerprint of the certificate (`certsha256`) if it is self-signed.
 - UDP port `5353` has to be allowed by the firewall.
 - Only computers of the same local network see it : it usually does not go through routers, VLANs or VPNs.
 - To check it under linux : `avahi-browse -rt _sleep-on-lan._tcp`
@@ -237,10 +243,10 @@ By default, a sleep command is defined on all platforms (through `systemctl susp
 You may customize / override this behavior, or add new commands (that will then be available under `http://<IP>:<HTTP PORT>/<operation>` if a HTTP listener is defined), if needed.
 
 Each command has these attributes :
-- "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise an error is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is). A command named `cancel` or `noop` is available, but replaces the corresponding built-in route. An error is also logged if the name is empty, contains `:` or `*` (these are wildcards : other URLs may then execute the command), or starts or ends with `/`
+- "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise an error is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is). A command named `cancel`, `noop` or `certificate` is available, but replaces the corresponding built-in route. An error is also logged if the name is empty, contains `:` or `*` (these are wildcards : other URLs may then execute the command), or starts or ends with `/`
 - "Type" : the type of the operation, either "external" (by default, for remote execution) or "internal-dll" (on windows, to trigger a sleep  through a DLL API call)
 - "Default" : true or false. Default command will be executed when UDP magic packets are received. If only one command is defined, it will automatically be the default one. With several commands, exactly one should be the default : otherwise an error is logged at startup, and UDP packets trigger the first default one (or nothing if there is none)
-- "Command" : for external commands, the exact command that has to be executed (see examples below). May have to contain full path on windows.
+- "Command" : for external commands, the exact command that has to be executed (see examples below). May have to contain full path on windows. Never put a password or a token in it : the whole command line is displayed on the index page (readable by anybody on the network without `Auth`) and written in the logs. Store it in a file only readable by the user running the daemon, and have the command be a script that reads this file
 - "Sensitive" : true or false (by default). Clients like sleep-on-lan-companion ask for a confirmation before triggering a sensitive command. This is only an information for them : the daemon itself never asks for anything, and a direct HTTP request or a UDP packet still executes the command immediately. On windows, the `shutdown` command defined by default is sensitive
 - "Comment" : an optional description of the command, displayed by clients like sleep-on-lan-companion
 
@@ -283,6 +289,78 @@ Example 3 : default operation will put the computer to sleep on linux and a seco
         "Default" : true
     }]
 </pre>
+
+### HTTPS
+
+The REST services are also available through HTTPS once an `HTTPS` listener is added (version 2.0.0 or later is needed) :
+
+<pre>{
+  "Listeners" : ["UDP:9", "HTTP:8009", "HTTPS:8443" ]
+}
+</pre>
+
+The HTTP listener remains available : remove it from `Listeners` to only accept HTTPS (the daemon is then no longer announced by `Discovery`). HTTPS encrypts the requests, but does not restrict who can send them : this is still up to `Auth`.
+
+#### With a self-signed certificate (default)
+
+Nothing else is needed. At the first start, a certificate valid for 10 years is created in `sol-tls.pem`, in the folder of the configuration file (or of the binary if there is none). If this folder can't be written, a warning is logged and another certificate is created at each start.
+
+As it is not signed by a known authority, browsers display a warning, and other clients have to ignore it or to be given the certificate :
+
+```
+curl -k https://<IP>:8443/noop
+curl -o sol.crt http://<IP>:8009/certificate
+curl --cacert sol.crt https://<IP>:8443/noop
+```
+
+- With `-k`, the traffic is encrypted but the identity of the host is not verified.
+- **Never copy `sol-tls.pem` itself**, neither to clients nor to another host : it also contains the private key, that `/certificate` never returns.
+- The certificate is valid for `<hostname>`, `<hostname>.local`, `sol-<id>.local`, `localhost`, and the IP addresses that the host had on the local network when it was created (without the ones of docker or virtual machines). They are in the logs at that time.
+- If an IP address changes, the certificate remains the same : use the name of the host, or create a new certificate, to be installed again on the clients.
+- Its SHA-256 fingerprint is in the logs at each start.
+- To create a new one, delete `sol-tls.pem` and restart the daemon.
+- On windows, `sol-tls.pem` has the rights of its folder : check that other users can't read it.
+
+#### Install the self-signed certificate on a client
+
+`/certificate` returns the certificate in PEM format, over HTTP or HTTPS and without authentication (or a `404` if there is no self-signed certificate). For example :
+
+```bash
+# Download. Without any HTTP listener : curl -k -o sol.crt https://<IP>:8443/certificate
+curl -f -o sol.crt http://<IP>:8009/certificate
+# Must be the fingerprint displayed in the logs of the daemon
+openssl x509 -in sol.crt -noout -fingerprint -sha256
+
+# Debian, Ubuntu
+sudo cp sol.crt /usr/local/share/ca-certificates/sol.crt && sudo update-ca-certificates
+# Arch Linux, Fedora
+sudo trust anchor sol.crt
+# macOS
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain sol.crt
+# Windows (as administrator)
+certutil -addstore Root sol.crt
+```
+
+- **Compare the fingerprint before installing the certificate** : somebody controlling the network could replace the download by another certificate. The fingerprint announced by `Discovery` is not a proof either, as it comes from the same network.
+- A program should download the certificate only once, keep it, and then refuse any other one for this host, rather than downloading it again.
+- This certificate is an authority, as many systems refuse to install anything else, but it is restricted to the names and addresses of this host : even with its private key, it can't be used to impersonate other sites.
+- Restart the browser completely after the installation (`chrome://restart` or `brave://restart`) : it may only read the certificates of the system when it starts.
+- Some programs, like Firefox, may use their own list of certificates.
+
+#### With your own certificate (Let's Encrypt...)
+
+<pre>{
+  "Listeners" : ["UDP:9", "HTTPS:8443" ],
+  "TLS" : {
+      "CertFile" : "/etc/letsencrypt/live/sol.example.com/fullchain.pem",
+      "KeyFile" : "/etc/letsencrypt/live/sol.example.com/privkey.pem"
+  }
+}
+</pre>
+
+Both files are in PEM format, and have to be readable by the user running the daemon (by default, only `root` can read the ones of certbot). Relative paths start from the folder of the configuration file. Renewed files are used automatically, without any restart. If they can't be read at startup, an error is logged and HTTPS is not available : the self-signed certificate is never used instead.
+
+The daemon does not request certificates by itself : use a tool like [certbot](https://certbot.eff.org/), [acme.sh](https://github.com/acmesh-official/acme.sh) or [lego](https://github.com/go-acme/lego). Let's Encrypt needs a domain name that you own, and does not issue certificates for local addresses (`192.168.x.x`, `.local`). With its `DNS-01` validation, the host does not have to be reachable from the Internet, which is strongly advised for this program. For a local network without any domain, [mkcert](https://github.com/FiloSottile/mkcert) creates certificates accepted by the computers on which its authority is installed.
 
 ## Installation
 
@@ -496,13 +574,17 @@ Just launch either `sol generate-configuration` (console output) or `sol --confi
     },
     "Discovery": {
         "Active": false
+    },
+    "TLS": {
+        "CertFile": "",
+        "KeyFile": ""
     }
 }
 ```
 
 ### Troubleshooting
 
-If Sleep-on-LAN cannot be triggered remotely, but the service is running and the ports are open, a firewall may be in the way. For example on Windows 10, add a rule to _Windows Defender_ to allow incoming TCP traffic on port `8009` for the REST example above.
+If Sleep-on-LAN cannot be triggered remotely, but the service is running and the ports are open, a firewall may be in the way. For example on Windows 10, add a rule to _Windows Defender_ to allow incoming TCP traffic on port `8009` for the REST example above (and `8443` for HTTPS).
 
 ### Logs
 

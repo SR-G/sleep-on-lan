@@ -166,6 +166,9 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 		return argweave.OS_EXIT_OPTIONS_IN_ERROR
 	}
 
+	// Where the self-signed certificate is stored
+	conf.directory, _ = filepath.Abs(filepath.Dir(cmp.Or(fullConfigurationFileName, os.Args[0])))
+
 	conf.logSettings()
 
 	logger.Infof("Application [" + colorer.Green(Version.ApplicationName) + "], version [" + colorer.Green(Version.GetVersion()) + "], compilation timestamp [" + colorer.Green(Version.CompilationTimestamp) + "], git commit [" + colorer.Green(Version.Commit) + "]")

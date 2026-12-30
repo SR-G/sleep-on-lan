@@ -85,6 +85,9 @@ func TestParseListener(t *testing.T) {
 		{"udp:7", LISTENER_UDP, 7, true},
 		{"HTTP", LISTENER_HTTP, DEFAULT_PORT_HTTP, true},
 		{"HTTP:65535", LISTENER_HTTP, 65535, true},
+		{"HTTPS", LISTENER_HTTPS, DEFAULT_PORT_HTTPS, true},
+		{"https:443", LISTENER_HTTPS, 443, true},
+		{"HTTPS:0", LISTENER_HTTPS, DEFAULT_PORT_HTTPS, false},
 		{"HTTP:65536", LISTENER_HTTP, DEFAULT_PORT_HTTP, false},
 		{"HTTP:0", LISTENER_HTTP, DEFAULT_PORT_HTTP, false},
 		{"HTTP:-1", LISTENER_HTTP, DEFAULT_PORT_HTTP, false},
@@ -133,6 +136,7 @@ func TestValidateProblems(t *testing.T) {
 		{"all listeners", []string{"TCP", "UDP:abc", "HTTP:0"}, nil, []string{"[TCP]", "[UDP:abc]", "[HTTP:0]"}},
 		{"no listener", nil, nil, []string{"no valid listener"}},
 		{"duplicate with HTTP", []string{"HTTP"}, []CommandConfiguration{command("a", true), command("a", false)}, []string{"several times"}},
+		{"duplicate with HTTPS", []string{"HTTPS"}, []CommandConfiguration{command("a", true), command("a", false)}, []string{"several times"}},
 		{"duplicate without HTTP", []string{"UDP"}, []CommandConfiguration{command("a", true), command("a", false)}, nil},
 	}
 	for _, test := range tests {
@@ -261,6 +265,10 @@ func TestDiscoveryAndKeyConfiguration(t *testing.T) {
 		{`{}`, false, 0},
 		{`{"Discovery":{"Active":true}}`, true, 0},
 		{`{"Discovery":{"Active":true},"Listeners":["UDP"]}`, true, 1},
+		{`{"Discovery":{"Active":true},"Listeners":["HTTPS"]}`, true, 1},
+		{`{"Discovery":{"Active":true},"Listeners":["HTTP","HTTPS"]}`, true, 0},
+		{`{"TLS":{"CertFile":"a"}}`, false, 1},
+		{`{"TLS":{"CertFile":"a","KeyFile":"b"}}`, false, 0},
 		{`{"Auth":{"Key":"a b"}}`, false, 1},
 	}
 	for _, test := range tests {

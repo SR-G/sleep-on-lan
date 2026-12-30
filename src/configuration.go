@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math/big"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,8 +28,10 @@ type Configuration struct {
 	AvoidDualUDPSending        AvoidDualUDPSendingConfiguration
 	DelayBeforeCommands        DelayBeforeCommandsConfiguration
 	Discovery                  DiscoveryConfiguration
+	TLS                        TLSConfiguration // only used by the HTTPS listeners
 
 	listenersConfiguration []ListenerConfiguration // converted from Listeners by ApplyDefaults (= internal representation, not an external configuration)
+	directory              string                  // folder of the configuration file (or of the binary), empty if nothing must be written on disk
 }
 
 // Duration is a time.Duration written as a string ("100ms") in the JSON configuration
@@ -75,6 +78,14 @@ type DelayBeforeCommandsConfiguration struct {
 type DiscoveryConfiguration struct {
 	Active bool `json:"Active"`
 }
+
+// TLSConfiguration : a self-signed certificate is used if both files are empty
+type TLSConfiguration struct {
+	CertFile string `json:"CertFile"` // PEM format, with the intermediate certificates
+	KeyFile  string `json:"KeyFile"`
+}
+
+func (t TLSConfiguration) isComplete() bool { return (t.CertFile == "") == (t.KeyFile == "") }
 
 // AuthConfiguration : if both a login / password and a key are defined, any of them is accepted
 type AuthConfiguration struct {
@@ -196,8 +207,10 @@ func parseListener(s string) (ListenerConfiguration, error) {
 		listener = ListenerConfiguration{active: true, nature: LISTENER_UDP, port: DEFAULT_PORT_UDP}
 	case strings.EqualFold(nature, LISTENER_HTTP):
 		listener = ListenerConfiguration{active: true, nature: LISTENER_HTTP, port: DEFAULT_PORT_HTTP}
+	case strings.EqualFold(nature, LISTENER_HTTPS):
+		listener = ListenerConfiguration{active: true, nature: LISTENER_HTTPS, port: DEFAULT_PORT_HTTPS}
 	default:
-		return listener, fmt.Errorf("unknown type in listener [%s], it is ignored (valid types are %s, %s)", s, LISTENER_UDP, LISTENER_HTTP)
+		return listener, fmt.Errorf("unknown type in listener [%s], it is ignored (valid types are %s, %s, %s)", s, LISTENER_UDP, LISTENER_HTTP, LISTENER_HTTPS)
 	}
 	if port == "" {
 		return listener, nil
@@ -208,6 +221,23 @@ func parseListener(s string) (ListenerConfiguration, error) {
 	}
 	listener.port = value
 	return listener, nil
+}
+
+// findListener returns the first active listener of this type
+func (conf *Configuration) findListener(nature string) (ListenerConfiguration, bool) {
+	idx := slices.IndexFunc(conf.listenersConfiguration, func(l ListenerConfiguration) bool { return l.active && l.nature == nature })
+	if idx < 0 {
+		return ListenerConfiguration{}, false
+	}
+	return conf.listenersConfiguration[idx], true
+}
+
+// resolvePath makes a path of the configuration relative to the configuration file, as services may be started from any folder
+func (conf *Configuration) resolvePath(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(conf.directory, path)
 }
 
 // ApplyDefaults completes what has been loaded : listeners, default commands (if there are none), default command and types.
@@ -266,10 +296,17 @@ func (conf *Configuration) Validate() (problems []string, err error) {
 		problems = append(problems, "the authentication key contains spaces, requests using it may be refused")
 	}
 
-	if slices.ContainsFunc(conf.listenersConfiguration, func(l ListenerConfiguration) bool { return l.nature == LISTENER_HTTP }) {
-		// Operation names are only used by HTTP
+	if !conf.TLS.isComplete() {
+		problems = append(problems, "only one of [CertFile] and [KeyFile] is defined in [TLS], HTTPS won't be available")
+	}
+
+	_, http := conf.findListener(LISTENER_HTTP)
+	_, https := conf.findListener(LISTENER_HTTPS)
+	if http || https {
+		// Operation names are only used by HTTP and HTTPS
 		problems = append(problems, findOperationConflicts(conf.Commands)...)
-	} else if conf.Discovery.Active {
+	}
+	if conf.Discovery.Active && !http {
 		problems = append(problems, "discovery is active but there is no HTTP listener, the daemon won't be announced")
 	}
 

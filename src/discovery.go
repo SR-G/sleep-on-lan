@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/betamos/zeroconf"
@@ -128,6 +129,13 @@ func (d *Daemon) newDiscoveryService(port int) *zeroconf.Service {
 	}
 	if d.identity.OsName != "" {
 		service.Text = append(service.Text, "osname="+truncate(d.identity.OsName, maxAnnouncedOsName))
+	}
+	if https, ok := d.conf.findListener(LISTENER_HTTPS); ok && d.certificate != nil {
+		service.Text = append(service.Text, "https="+strconv.Itoa(https.port))
+		// Other certificates are verified in the usual way, and change when they are renewed
+		if d.certificate.fingerprint != "" {
+			service.Text = append(service.Text, "certsha256="+d.certificate.fingerprint)
+		}
 	}
 	return service
 }

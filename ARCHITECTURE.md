@@ -18,6 +18,7 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 | `configuration.go` | JSON model, defaults, validation |
 | `listener_udp.go` | UDP loop, MAC extraction and matching |
 | `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |
+| `certificate.go` | Certificate of the HTTPS listeners: self-signed one, or files of the user |
 | `origin.go` | What triggered a command: UDP, HTTP, the companion or Home Assistant |
 | `discovery.go` | Identity of the host, mDNS announcement of the HTTP listener |
 | `os_name.go` | Parsing of the operating system names, without any platform code |
@@ -41,7 +42,7 @@ Off by default. `listenHTTP` starts `announce` once its port is open (only the f
 
 Only interfaces that have a link, and are either `standard` or the main one, are announced (`announcedInterfaces`): clients, above all on the same computer, would otherwise use the address of a docker bridge. If there is none, all interfaces are announced. Each one is announced with its own addresses, at most one by type because `zeroconf` drops the first one when there are several (`announcedAddresses`).
 
-The service is `_sleep-on-lan._tcp.local`. TXT records, on which clients rely: `txtvers=1`, `id`, `name`, `os`, `version`, `auth` (`none`, `basic`, `key` or `basic,key`), and `osname` if known. `os` is the Go name (`linux`, `windows`, `darwin`), to be used by programs; `osname` (`Arch Linux`, `Windows 11 Pro`, `macOS 15`) is only for display and also in `GET /`. They are public: never add commands or credentials.
+The service is `_sleep-on-lan._tcp.local`. TXT records, on which clients rely: `txtvers=1`, `id`, `name`, `os`, `version`, `auth` (`none`, `basic`, `key` or `basic,key`), and `osname` if known. With an HTTPS listener whose certificate is loaded: `https` (its port) and, only if the certificate is self-signed, `certsha256` (SHA-256 of the DER certificate, in hexadecimal). The announced port remains the HTTP one, and HTTPS alone is not announced. `os` is the Go name (`linux`, `windows`, `darwin`), to be used by programs; `osname` (`Arch Linux`, `Windows 11 Pro`, `macOS 15`) is only for display and also in `GET /`. They are public: never add commands or credentials.
 
 `id` is also in `GET /`. It is the first available of:
 
@@ -73,7 +74,12 @@ Any other target fails to compile on exactly these five symbols.
 
 ## Behaviour worth knowing
 
-- **Ports:** a listener with a missing or invalid port (outside 1 to 65535) uses `DEFAULT_PORT_UDP` (9) or `DEFAULT_PORT_HTTP` (8009).
+- **Ports:** a listener with a missing or invalid port (outside 1 to 65535) uses `DEFAULT_PORT_UDP` (9), `DEFAULT_PORT_HTTP` (8009) or `DEFAULT_PORT_HTTPS` (8443).
+- **HTTPS serves the same routes as HTTP.** Its certificate is loaded in `Run` before any listener starts, as the announcement describes it. If it can't be loaded, only the HTTPS listener fails, like for a port already used.
+- **`sol-tls.pem` is never overwritten while it is valid or unreadable**, only once expired: clients may have pinned its fingerprint. It is the only file written by the running daemon, in `conf.directory`. Tests leave this field empty (nothing is written) or use a temporary folder.
+- **`/certificate` is the only route without authentication**, as clients need the certificate before sending their credentials safely. It only returns the self-signed certificate, never the key. A configured command named `certificate` replaces it, and is not public.
+- **The self-signed certificate contains the LAN addresses found when it was created**, and is not replaced if they change. It is an authority, because some systems (`trust anchor` on Arch Linux) do not make other certificates available to all programs. As clients install it, its critical name constraints must always limit it to the names and addresses of the host.
+- **The user's certificate files are checked at each TLS connection** and read again if their modification time has changed. The previous certificate is kept on error.
 - **Trailing slashes are ignored:** `/sleep/` is the same as `/sleep`.
 - **`/wol/:mac` only reports the sending:** `successful: true` means that the packet left, not that the host woke up. An invalid MAC or a send error gives `false`, still with status 200.
 - **UDP matching is loose.** Bytes 6 to 11 are read, reversed and compared with local MACs. Neither the `FF` header nor the 16 repetitions are checked, so any packet of 12 bytes or more with the right bytes triggers the command.
@@ -81,7 +87,7 @@ Any other target fails to compile on exactly these five symbols.
 - **UDP runs only the default command**; HTTP reaches all of them.
 - **A command never runs twice at the same time.** While it is waiting for a configured delay or running, other triggers for it are dropped, whether they come from UDP or HTTP (which then answers `successful: false`). Different commands do not block each other. A command that never ends can therefore not be triggered again.
 - **A requested delay (`?delay=`) never blocks other triggers**: a new one for the same command, UDP included, replaces it. Otherwise, "sleep in 2 hours" would disable `/sleep` for 2 hours. These commands are also dropped if the host was suspended meanwhile (more than one minute between two clock checks), so that a computer woken in the morning does not go back to sleep.
-- **`/cancel` and `/noop` give way to configured operations with the same name**, unlike the other built-in routes, as existing configurations may already use them.
+- **`/cancel`, `/noop` and `/certificate` give way to configured operations with the same name**, unlike the other built-in routes, as existing configurations may already use them.
 - **Commands never block the UDP loop**, so packets do not pile up in the socket while one runs.
 - **A packet read after the command has ended still triggers it again.** Many senders emit several packets, a recurring source of "goes back to sleep after waking" reports (#22, #59). `AvoidDualUDPSending` widens the protected window by its delay.
 - **`Sensitive` and `Comment` change nothing in the daemon**: they are only returned by `GET /`, for the clients. A sensitive command is not protected.
@@ -90,4 +96,4 @@ Any other target fails to compile on exactly these five symbols.
 - `/wol/:mac` sends to the broadcast address of each local network, unless `BroadcastIP` is set.
 - `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps; `AvoidDualUDPSending` applies to UDP only.
 - `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work. It returns stdout and stderr together, which are logged if the command fails.
-- HTTP listens on all interfaces, has no authentication by default (`Auth` accepts a login and password, a key in the `Authorization: Bearer` header, or both), and uses GET for actions, `/quit` included.
+- HTTP and HTTPS listen on all interfaces, have no authentication by default (`Auth` accepts a login and password, a key in the `Authorization: Bearer` header, or both), and use GET for actions, `/quit` included.

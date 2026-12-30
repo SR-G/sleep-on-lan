@@ -12,9 +12,11 @@ const (
 	AUTH_MODE_BASIC = "basic"
 	AUTH_MODE_KEY   = "key"
 
-	LISTENER_UDP  = "UDP"
-	LISTENER_HTTP = "HTTP"
+	LISTENER_UDP   = "UDP"
+	LISTENER_HTTP  = "HTTP"
+	LISTENER_HTTPS = "HTTPS"
 
-	DEFAULT_PORT_UDP  = 9    // used when a listener is configured without port
-	DEFAULT_PORT_HTTP = 8009 // used when a listener is configured without port
+	DEFAULT_PORT_UDP   = 9    // used when a listener is configured without port
+	DEFAULT_PORT_HTTP  = 8009 // used when a listener is configured without port
+	DEFAULT_PORT_HTTPS = 8443 // used when a listener is configured without port
 )

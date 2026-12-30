@@ -20,6 +20,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 
 - Experimental macOS support, for Apple Silicon and Intel : please report on [#78](https://github.com/SR-G/sleep-on-lan/issues/78) whether it works for you.
 - Optional authentication with a simple key (`Auth.Key`), sent in the `Authorization: Bearer <key>` header.
+- Optional HTTPS (`HTTPS:8443` in `Listeners`), with a self-signed certificate created automatically, or your own one (`TLS`), for example from Let's Encrypt. Clients can download the self-signed one from `/certificate`, without authentication : see [HTTPS](https://github.com/SR-G/sleep-on-lan#https).
 - Optional discovery (`Discovery.Active`, off by default) : the daemon announces itself on the local network through mDNS, for sleep-on-lan-companion. The addresses of docker networks and virtual machines are not announced.
 - Each host has a stable identifier, used by sleep-on-lan-companion. It is computed, or defined through `Id`. As `generate-configuration` writes it, empty it before copying the file to another host.
 - The origin of the commands (`udp`, `http`, `companion` or `homeassistant`) is on the index page, for the last command and the pending ones. The logs also contain the IP address of the sender.
