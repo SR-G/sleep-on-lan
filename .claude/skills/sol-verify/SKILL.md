@@ -5,7 +5,7 @@ description: Build and exercise the Sleep-On-LAN daemon safely, without suspendi
 
 # Verify Sleep-On-LAN safely
 
-The default command suspends the host. Always pass `-c` with a harmless command and high ports. Check that the file exists: a missing `--config` file silently falls back to other files, then to the defaults.
+The default command suspends the host. Always pass `-c` with a harmless command and high ports. A missing `--config` file stops the daemon with exit code 2, but without `-c` it uses other files, then the defaults.
 
 ## 1. Static checks
 
@@ -19,7 +19,7 @@ for os in linux windows darwin; do echo "$os"; GOOS=$os go vet . ; done
 
 ## 2. Smoke test
 
-`.github/scripts/smoke-test.sh <binary>` checks default ports, HTTP, UDP and shutdown with harmless commands. It needs ports 9 and 8009, so on Linux run it in a private network namespace, from the repository root:
+`.github/scripts/smoke-test.sh <binary>` checks default ports, HTTP, UDP and shutdown with harmless commands. It needs ports 9, 8009 and 8443, so on Linux run it in a private network namespace, from the repository root:
 
 ```bash
 (cd src && go build -o /tmp/sol .)

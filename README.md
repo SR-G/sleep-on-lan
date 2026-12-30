@@ -110,7 +110,7 @@ All other registered custom commands (per configuration) can be triggered in the
 
 An optional configuration file may be used. See [configuration examples](resources/configuration/default/). Order of priority for configuration filenames are : 
 
-1. The filename manually configured inside the command line with the `--config` parameter (if available on disk)
+1. The filename manually configured inside the command line with the `--config` parameter. If this file is not available on disk, an error is logged and the daemon does not start (exit code `2`) : the other locations are not tried
 2. (linux and macOS only) A filename under `/etc/sol.json` (if available on disk)
 3. (linux and macOS only) A filename under `/etc/sleep-on-lan.json` (if available on disk)
 4. A filename alongside the `sol` binary (i.e., in the same folder) and named `sol.json` (if available on disk)
