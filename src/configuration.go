@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math/big"
 	"os"
@@ -160,22 +161,24 @@ func (conf *Configuration) InitDefaultConfiguration() {
 	// default commands are registered by ApplyDefaults(), depending on the current operating system
 }
 
+// Load reads the configuration file over the current values, which are kept if there is no file
 func (conf *Configuration) Load(configurationFileName string) error {
-	if configurationFileName != "" {
-		if _, err := os.Stat(configurationFileName); err == nil {
-			logger.Infof("Configuration file found under [" + colorer.Green(configurationFileName) + "], now reading content")
-			file, _ := os.Open(configurationFileName)
-			decoder := json.NewDecoder(file)
-			decoder.DisallowUnknownFields()
-			err := decoder.Decode(&conf)
-			if err != nil {
-				return err
-			}
-		} else {
-			logger.Infof("No external configuration file found under [" + colorer.Red(configurationFileName) + "], will use default values")
-		}
+	if configurationFileName == "" {
+		return nil
 	}
-	return nil
+	file, err := os.Open(configurationFileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		logger.Infof("No external configuration file found under [%s], will use default values", colorer.Red(configurationFileName))
+		return nil
+	}
+	if err != nil {
+		return err // contains the file name and the reason (missing rights, for example)
+	}
+	defer file.Close()
+	logger.Infof("Configuration file found under [%s], now reading content", colorer.Green(configurationFileName))
+	decoder := json.NewDecoder(file)
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(conf)
 }
 
 func (conf *Configuration) RefineLogger() error {

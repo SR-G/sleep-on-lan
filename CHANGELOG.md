@@ -49,6 +49,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - An invalid delay in the configuration is replaced by the default one, instead of removing the delay (the computer could then sleep before the HTTP response was sent).
 - JSON and XML results are sent with the right content type.
 - Operations containing a sub-`/` can be triggered through HTTP.
+- When the configuration file can't be read (missing rights, for example), the error now contains the reason and the name of the file, instead of only `invalid argument`.
 - `generate-configuration` includes the default commands on Windows.
 - `generate-configuration` returns the exit code `1` when the file already exists or can't be written, instead of `0`.
 - The HTTP password is no longer written in clear text in the `DEBUG` logs.

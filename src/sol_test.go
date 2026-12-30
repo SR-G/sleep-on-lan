@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,5 +59,18 @@ func TestGenerateConfigurationFile(t *testing.T) {
 	options.ConfigurationFileName = filepath.Join(t.TempDir(), "missing", "sol.json")
 	if exitCode := executeCommandGenerateConfiguration(options); exitCode != argweave.OS_EXIT_INTERNAL_ERROR {
 		t.Errorf("missing folder : exit code %d", exitCode)
+	}
+}
+
+func TestUnreadableConfigurationFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read all files")
+	}
+	fileName := filepath.Join(t.TempDir(), "sol.json")
+	if err := os.WriteFile(fileName, []byte("{}"), 0000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadConfiguration(fileName); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("got error [%v]", err)
 	}
 }
