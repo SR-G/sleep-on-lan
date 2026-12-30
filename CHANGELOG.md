@@ -4,13 +4,13 @@ Main changes of each version, for the users. The section matching the version is
 
 ## 2.0.0
 
-Several dependency upgrades, optimizations or small fixes added, hence a new version. Also preparation of the features needed for the upcoming sleep-on-lan-companion (a traybar that will allow to manage (wake, sleep) all computers running sleep-on-lan)).
+Several dependency upgrades, optimizations or small fixes added, hence a new version. Also preparation of the features needed for the upcoming sleep-on-lan-companion (a traybar that will allow to manage (wake, sleep) all computers running sleep-on-lan) and home-assistant integration).
 
-### Before upgrading
+### Project Structure
 
-- There is now one download per platform, instead of a single ZIP for all of them. Linux downloads are bare binaries, to be renamed to `sol` : see [Usage](https://github.com/SR-G/sleep-on-lan#usage).
-- Existing `sol.json` files remain valid.
-- Windows 10 / Windows Server 2016 or later is now needed, due to the upgrade of the `go` toolchain.
+- Regarding release, there is now one download per platform, instead of a single ZIP for all of them. Linux downloads are bare binaries, to be renamed to `sol` : see [Usage](https://github.com/SR-G/sleep-on-lan#usage).
+- Previous existing `sol.json` files remain valid.
+- The `sol-windows-*` downloads now need Windows 10/11 / Windows Server 2016 or later, due to the upgrade of the `go` toolchain. For older versions, use the `sol-windows7-*` ones (see below).
 - When the daemon can't start (configuration errors, or port already used with `ExitIfAnyPortIsAlreadyUsed`), the exit code is no longer `0`.
 - The daemon no longer starts if the file given with `--config` does not exist. Previously, it silently used another configuration file, or the default values : check the path used by your service.
 - Configurations created by `generate-configuration` now contain a random key (case-sensitive), which HTTP requests then need. Existing files, and daemons without configuration file, are not concerned.
@@ -20,6 +20,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 ### New
 
 - Experimental macOS support, for Apple Silicon and Intel : please report on [#78](https://github.com/SR-G/sleep-on-lan/issues/78) whether it works for you.
+- Experimental 2.0.0 downloads for Windows 7, 8, 8.1 and Windows Server 2008 R2, 2012, 2012 R2 (`sol-windows7-amd64.zip` and `sol-windows7-386.zip`), with the same features. They are built with [go-legacy-win7](https://github.com/thongtech/go-legacy-win7), an unofficial version of `go`, and have not been tested on these systems yet : please report in the [issues](https://github.com/SR-G/sleep-on-lan/issues) whether they work for you.
 - Optional authentication with a simple key (`Auth.Key`), sent in the `Authorization: Bearer <key>` header.
 - Optional HTTPS (`HTTPS:8443` in `Listeners`), with a self-signed certificate created automatically, or your own one (`TLS`), for example from Let's Encrypt. Clients can download the self-signed one from `/certificate`, without authentication : see [HTTPS](https://github.com/SR-G/sleep-on-lan#https).
 - Optional discovery (`Discovery.Active`, off by default) : the daemon announces itself on the local network through mDNS, for sleep-on-lan-companion. The addresses of docker networks and virtual machines are not announced.

@@ -47,6 +47,70 @@ jobs:
       - name: Smoke test (does not sleep the machine)
         run: sudo .github/scripts/smoke-test.sh "$PWD/distribution/sol-linux-amd64"
 
+      # Windows refuses to start a program declaring a newer version than its own. Windows 7 is 6.1
+      - name: Check the Windows version declared by the Windows 7 binaries
+        run: |
+          for arch in amd64 386; do
+            headers="$(objdump -p "bin/windows7_$arch/sol.exe")"
+            for field in MajorOSystemVersion:6 MinorOSystemVersion:1 MajorSubsystemVersion:6 MinorSubsystemVersion:1; do
+              grep -qE "^${field%:*}[[:space:]]+${field#*:}\$" <<< "$headers" || { echo "::error::windows7_$arch : unexpected ${field%:*}"; exit 1; }
+            done
+          done
+
+      - name: Keep Windows 7 archives for the Windows job
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows7
+          path: distribution/sol-windows7-*.zip
+          retention-days: 1
+
+  # GitHub has no old Windows : this only proves that the binaries built with the patched go work, not that they do on Windows 7
+  windows7:
+    name: Windows 7 binaries, on a recent Windows (${{ matrix.arch }})
+    needs: linux
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, "386"]
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Get archives
+        uses: actions/download-artifact@v8
+        with:
+          name: windows7
+
+      # The archive contains a sol.json without any command (= the default ones, which sleep the machine) : -c is mandatory here
+      - name: Smoke test (does not sleep the machine)
+        run: |
+          unzip -q "sol-windows7-$ARCH.zip"
+          cat > test.json <<'JSON'
+          {
+            "Listeners": ["UDP:9", "HTTP:8009", "HTTPS:8443"],
+            "ExitIfAnyPortIsAlreadyUsed": true,
+            "Commands": [{"Operation": "harmless", "Command": "C:\\Windows\\System32\\whoami.exe", "Default": true, "Type": "external"}]
+          }
+          JSON
+          "./sol-windows7-$ARCH/sol.exe" -c test.json > sol.log 2>&1 &
+          pid=$!
+          curl -sSf --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8009/state/local/online
+          curl -sSkf --retry 20 --retry-delay 1 --retry-connrefused https://127.0.0.1:8443/state/local/online
+          curl -sSf http://127.0.0.1:8009/ | grep 'operation="harmless"'
+          curl -sSf http://127.0.0.1:8009/noop
+          curl -sSf http://127.0.0.1:8009/harmless
+          curl -sSf http://127.0.0.1:8009/quit
+          wait "$pid"
+        env:
+          ARCH: ${{ matrix.arch }}
+
+      - name: Daemon logs
+        if: failure()
+        run: cat sol.log || true
+
   # No make here : macOS ships GNU Make 3.81, which ignores .ONESHELL
   macos:
     name: macOS (${{ matrix.os }})

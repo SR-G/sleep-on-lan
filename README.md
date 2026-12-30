@@ -21,7 +21,8 @@ Releases starting with 2.0.0 provide one file per platform (instead of a single 
 | System | Files |
 | --- | --- |
 | Linux | `sol-linux-amd64`, `sol-linux-386`, `sol-linux-arm64`, `sol-linux-arm` (binaries) |
-| Windows | `sol-windows-amd64.zip`, `sol-windows-386.zip` |
+| Windows 10/11, Windows Server 2016 or later | `sol-windows-amd64.zip`, `sol-windows-386.zip` |
+| Windows 7, 8, 8.1, Windows Server 2008 R2, 2012, 2012 R2 (experimental, see [Under old windows versions](#under-old-windows-versions)) | `sol-windows7-amd64.zip` (64-bit), `sol-windows7-386.zip` (32-bit) |
 | macOS (experimental, see [Under macOS](#under-macos)) | `sol-darwin-arm64.tar.gz` (Apple Silicon), `sol-darwin-amd64.tar.gz` (Intel) |
 
 Under linux, rename the downloaded file to `sol`, the name used in this documentation, and make it executable with `chmod +x sol`.
@@ -368,6 +369,16 @@ The daemon does not request certificates by itself : use a tool like [certbot](h
 
 The Sleep-On-Lan process may be run manually or, for convenience, started automatically in the background, either with the built-in Task Scheduler or as a service through NSSM.
 
+#### Under old windows versions
+
+`go`, the language used by this project, no longer supports the versions older than Windows 10 and Windows Server 2016. For them, use the `sol-windows7-*` archives : same program, same features, but built with [go-legacy-win7](https://github.com/thongtech/go-legacy-win7), an unofficial version of `go`. On Windows 10 or later, prefer the regular archives.
+
+This is experimental, as it has not been tested on these systems yet : please report in the [issues](https://github.com/SR-G/sleep-on-lan/issues) whether it works for you, with your exact version of Windows.
+
+On Windows 7 and Windows Server 2008 R2, the PowerShell commands of the next section do not exist : use [NSSM](#with-nssm) instead.
+
+Alternatively, you can still use older versions (like 1.1.1) on Windows 7. It will still be compatible with [sleep-on-lan-companion](http://github.com/SR-G/sleep-on-lan-companion) and the [home-assistant integration](http://github.com/SR-G/sleep-on-lan-homeassistant) (but with a few less features, like no HTTPS, etc.).
+
 #### With the Task Scheduler (no extra tool)
 
 1. Extract `sol-windows-amd64.zip` and move the files where you want to keep them, e.g. `C:\Tools\SleepOnLan`.
@@ -644,7 +655,7 @@ make build
 make install
 ```
 
-- Create distribution (one file per platform, under `distribution/` : binaries for linux, archives for windows and macOS - note, `zip` package is required) :
+- Create distribution (one file per platform, under `distribution/` : binaries for linux, archives for windows and macOS - note, `zip` package is required). The first time, this downloads the patched `go` used for Windows 7 in `.cache/`, which only works from linux/amd64 :
 
 ```bash
 make distribution
@@ -665,6 +676,7 @@ make run
 ### Release procedure
 
 - Update release version in makefile (`VERSION` and `VERSION_LABEL`, the only place where it is defined)
+- Check whether [go-legacy-win7](https://github.com/thongtech/go-legacy-win7/releases), used for Windows 7, has a newer version (security fixes) : if so, update both `LEGACY_GO_VERSION` and `LEGACY_GO_SHA256` (`linux_amd64.tar.gz` file) in the makefile
 - Complete the section of this version in [CHANGELOG.md](CHANGELOG.md) (`## 2.0.0`, shared by `SNAPSHOT` and `RELEASE`)
 - Commit everything & create new tag
 
