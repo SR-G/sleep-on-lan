@@ -82,3 +82,17 @@ func TestOutputFormat(t *testing.T) {
 		})
 	}
 }
+
+// Clients read these lists without checking whether they are null
+func TestEmptyListsInJSON(t *testing.T) {
+	d := NewDaemon(Configuration{HTTPOutput: "JSON"}, newFakeRunner())
+	body := request(t.Context(), d, "/", nil).Body.String()
+	for _, want := range []string{`"Operations": []`, `"Commands": []`, `"Listeners": []`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s not found in %s", want, body)
+		}
+	}
+	if strings.Contains(body, "null") {
+		t.Errorf("null found in %s", body)
+	}
+}

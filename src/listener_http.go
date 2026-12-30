@@ -328,9 +328,11 @@ func (d *Daemon) handleIndex(c *echo.Context) error {
 	result.Hostname = d.identity.Hostname
 	result.Os = runtime.GOOS
 	result.OsName = d.identity.OsName
-	result.Hosts = RestResultHosts{}
-	result.Listeners = RestResultListeners{}
-	result.Commands = RestResultCommands{}
+	// Never nil : an empty list would otherwise be null in JSON, instead of []
+	result.Hosts.Hosts = []RestResultHost{}
+	result.Listeners.Listeners = []RestResultListenerConfiguration{}
+	result.Commands.Commands = []RestResultCommandConfiguration{}
+	result.Pending.Operations = []RestResultPendingOperation{}
 
 	for _, address := range LocalAddresses() {
 		result.Hosts.Hosts = append(result.Hosts.Hosts, RestResultHost{
