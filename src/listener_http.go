@@ -143,8 +143,11 @@ type RestStateResult struct {
 	Host    string   `xml:"host"`
 }
 
-func dumpRoute(route string) {
-	logger.Infof("Registering route [" + colorer.Green("/"+route) + "]")
+func dumpRoutes(routes []string) {
+	slices.Sort(routes)
+	for _, route := range routes {
+		logger.Infof("Registering route [" + colorer.Green(route) + "]")
+	}
 }
 
 // findOperationConflicts describes the operations that can't be reached through HTTP, that hide a built-in route, or that match unexpected URLs
@@ -312,6 +315,7 @@ func requestedDelay(c *echo.Context) (time.Duration, error) {
 // newHTTPHandler registers all routes. ctx is the one of the daemon (and not of a request), quit stops the daemon
 func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	e := echo.New()
+	routes := []string{}
 
 	// Has to be done before routing (= Pre, not Use), in order to have /sleep/ handled like /sleep
 	e.Pre(middleware.RemoveTrailingSlash())
@@ -324,8 +328,9 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		e.Use(d.conf.Auth.authenticate)
 	}
 
-	dumpRoute("")
-	e.GET("/", func(c *echo.Context) error {
+	route := "/"
+	routes = append(routes, route)
+	e.GET(route, func(c *echo.Context) error {
 		result := &RestResult{}
 		result.Application = Version.ApplicationName
 		result.Version = Version.GetVersion()
@@ -374,8 +379,9 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 
 	// N.B.: sleep operation is now registred through commands below
 	for _, command := range d.conf.Commands {
-		dumpRoute(command.Operation)
-		e.GET("/"+command.Operation, func(c *echo.Context) error {
+		route = "/" + command.Operation
+		routes = append(routes, route)
+		e.GET(route, func(c *echo.Context) error {
 			// Not from the URL : an operation may itself contain a "/"
 			operation := command.Operation
 			delay, err := requestedDelay(c)
@@ -397,8 +403,9 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	}
 
 	if !hasOperation(ROUTE_CANCEL) {
-		dumpRoute(ROUTE_CANCEL)
-		e.GET("/"+ROUTE_CANCEL, func(c *echo.Context) error {
+		route := "/" + ROUTE_CANCEL
+		routes = append(routes, route)
+		e.GET(route, func(c *echo.Context) error {
 			logger.Infof("Cancel command triggered (%s)", httpOrigin(c.Request()))
 			return d.renderResult(c, http.StatusOK, &RestOperationResult{Operation: ROUTE_CANCEL, Result: d.CancelPending()})
 		})
@@ -406,15 +413,17 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 
 	// Allows to check that the daemon is reachable, accepts the credentials and reacts, without executing anything
 	if !hasOperation(ROUTE_NOOP) {
-		dumpRoute(ROUTE_NOOP)
-		e.GET("/"+ROUTE_NOOP, func(c *echo.Context) error {
+		route := "/" + ROUTE_NOOP
+		routes = append(routes, route)
+		e.GET(route, func(c *echo.Context) error {
 			logger.Infof("Noop command triggered from [%s], nothing to execute", colorer.Green(c.Request().RemoteAddr))
 			return d.renderResult(c, http.StatusOK, &RestOperationResult{Operation: ROUTE_NOOP, Result: true})
 		})
 	}
 
-	dumpRoute(ROUTE_QUIT)
-	e.GET("/"+ROUTE_QUIT, func(c *echo.Context) error {
+	route = "/" + ROUTE_QUIT
+	routes = append(routes, route)
+	e.GET(route, func(c *echo.Context) error {
 		result := &RestOperationResult{
 			Operation: "quit",
 			Result:    true,
@@ -425,13 +434,15 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		return d.renderResult(c, http.StatusOK, result)
 	})
 
-	dumpRoute(ROUTE_STATE_LOCAL_ONLINE)
-	e.GET("/"+ROUTE_STATE_LOCAL_ONLINE, func(c *echo.Context) error {
+	route = "/" + ROUTE_STATE_LOCAL_ONLINE
+	routes = append(routes, route)
+	e.GET(route, func(c *echo.Context) error {
 		return c.String(http.StatusOK, "true")
 	})
 
-	dumpRoute(ROUTE_STATE_LOCAL)
-	e.GET("/"+ROUTE_STATE_LOCAL, func(c *echo.Context) error {
+	route = "/" + ROUTE_STATE_LOCAL
+	routes = append(routes, route)
+	e.GET(route, func(c *echo.Context) error {
 		result := &RestStateResult{
 			Host:  "localhost",
 			State: HOST_STATE_ONLINE,
@@ -439,8 +450,9 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		return d.renderResult(c, http.StatusOK, result)
 	})
 
-	dumpRoute(ROUTE_STATE_IP)
-	e.GET("/"+ROUTE_STATE_IP, func(c *echo.Context) error {
+	route = "/" + ROUTE_STATE_IP
+	routes = append(routes, route)
+	e.GET(route, func(c *echo.Context) error {
 		ip := c.Param("ip")
 		result := pingIp(ip)
 		return d.renderResult(c, http.StatusOK, result)
@@ -455,8 +467,9 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		return c.XMLPretty(http.StatusOK, result, "  ")
 	*/
 
-	dumpRoute(ROUTE_WOL)
-	e.GET("/"+ROUTE_WOL, func(c *echo.Context) error {
+	route = "/" + ROUTE_WOL
+	routes = append(routes, route)
+	e.GET(route, func(c *echo.Context) error {
 		mac := c.Param("mac")
 		logger.Infof("Now sending wol magic packet to MAC address [" + mac + "]")
 		err := wakeOnLan(mac, d.conf.BroadcastIP)
@@ -469,6 +482,8 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		}
 		return d.renderResult(c, http.StatusOK, result)
 	})
+
+	dumpRoutes(routes)
 
 	return e
 }
