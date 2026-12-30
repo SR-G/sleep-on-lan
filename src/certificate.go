@@ -145,7 +145,7 @@ func certificateAddresses(addresses []LocalAddress) []netip.Addr {
 	var result []netip.Addr
 	for _, address := range addresses {
 		scope := address.Scope()
-		if address.Running && (address.Kind == KIND_STANDARD || address.Main) && scope != SCOPE_LINK_LOCAL && scope != SCOPE_LOOPBACK {
+		if address.isReachable() && scope != SCOPE_LINK_LOCAL && scope != SCOPE_LOOPBACK {
 			result = append(result, address.Network.Addr())
 		}
 	}
@@ -178,7 +178,7 @@ func createSelfSigned(identity Identity, addresses []netip.Addr, now time.Time) 
 	if err != nil {
 		return nil, err
 	}
-	names := []string{"localhost", "sol-" + identity.Id + ".local"}
+	names := []string{"localhost", identity.localName()}
 	// Other characters are not allowed in a certificate
 	if host := identity.Hostname; host != "" && !strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII || unicode.IsSpace(r) }) {
 		names = append(names, host)

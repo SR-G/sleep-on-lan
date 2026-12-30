@@ -41,6 +41,9 @@ type Identity struct {
 	OsName   string // for display only ("Arch Linux", "Windows 11 Pro"...), empty if unknown
 }
 
+// localName is the name announced with mDNS, for which the self-signed certificate is also valid
+func (i Identity) localName() string { return "sol-" + i.Id + ".local" }
+
 // newIdentity uses the configured identifier if there is a valid one, the identifier of the operating system otherwise,
 // and at last the host name and a MAC address
 func newIdentity(configuredId, machineId, hostname string, addresses []net.HardwareAddr) Identity {
@@ -118,7 +121,7 @@ func (d *Daemon) newDiscoveryService(port int) *zeroconf.Service {
 	// The identifier avoids conflicts between hosts having the same name, as the library does not handle them
 	service := zeroconf.NewService(zeroconf.NewType(DISCOVERY_SERVICE_TYPE), fmt.Sprintf("%s (%s)", truncate(d.identity.Hostname, maxInstanceHostname), d.identity.Id), uint16(port))
 	// Not the real host name, which may already be published by the system (avahi, Bonjour...)
-	service.Hostname = "sol-" + d.identity.Id + ".local"
+	service.Hostname = d.identity.localName()
 	service.Text = []string{
 		"txtvers=1",
 		"id=" + d.identity.Id,
@@ -185,7 +188,7 @@ func announcedInterfaces(interfaces []net.Interface, addresses []LocalAddress) [
 	var result []net.Interface
 	for _, inter := range interfaces {
 		if inter.Flags&net.FlagMulticast != 0 && slices.ContainsFunc(addresses, func(address LocalAddress) bool {
-			return address.Interface == inter.Name && address.Running && (address.Kind == KIND_STANDARD || address.Main)
+			return address.Interface == inter.Name && address.isReachable()
 		}) {
 			result = append(result, inter)
 		}

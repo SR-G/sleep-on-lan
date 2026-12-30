@@ -68,6 +68,11 @@ func (a LocalAddress) Scope() string {
 	return SCOPE_PUBLIC
 }
 
+// isReachable tells whether other computers may use this address : not the ones of docker, virtual machines, interfaces without link...
+func (a LocalAddress) isReachable() bool {
+	return a.Running && (a.Kind == KIND_STANDARD || a.Main)
+}
+
 func interfaceKind(name string, flags net.Flags) string {
 	name = strings.ToLower(name)
 	switch {
