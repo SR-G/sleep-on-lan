@@ -1,6 +1,6 @@
 {
     "Listeners": [
-        "HTTP:9009"
+        "HTTP:9009", "HTTPS:8443"
     ],
     "LogLevel": "INFO",
     "BroadcastIP": "",
