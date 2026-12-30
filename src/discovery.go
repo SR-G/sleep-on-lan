@@ -133,8 +133,8 @@ func (d *Daemon) newDiscoveryService(port int) *zeroconf.Service {
 	if d.identity.OsName != "" {
 		service.Text = append(service.Text, "osname="+truncate(d.identity.OsName, maxAnnouncedOsName))
 	}
-	if https, ok := d.conf.findListener(LISTENER_HTTPS); ok && d.certificate != nil {
-		service.Text = append(service.Text, "https="+strconv.Itoa(https.port))
+	if port := d.httpsPort.Load(); port != 0 {
+		service.Text = append(service.Text, "https="+strconv.Itoa(int(port)))
 		// Other certificates are verified in the usual way, and change when they are renewed
 		if d.certificate.fingerprint != "" {
 			service.Text = append(service.Text, "certsha256="+d.certificate.fingerprint)
@@ -149,6 +149,8 @@ func (d *Daemon) announce(ctx context.Context, port int) {
 	if !d.conf.Discovery.Active || !d.announced.CompareAndSwap(false, true) {
 		return
 	}
+	// Very short, only the time to open the ports
+	d.httpsStarting.Wait()
 	service := d.newDiscoveryService(port)
 	open := func(network string) (*zeroconf.Client, error) {
 		return zeroconf.New().Logger(slog.New(logger.handler)).Network(network).

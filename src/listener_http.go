@@ -503,8 +503,9 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	return e
 }
 
-// listenHTTP serves HTTPS if tlsConfig is not nil. Only HTTP is announced, as the existing clients expect it
-func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int, tlsConfig *tls.Config) error {
+// listenHTTP serves HTTPS if tlsConfig is not nil. onOpen is called in the background once the port is really open,
+// and has to return when its context is cancelled
+func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int, tlsConfig *tls.Config, onOpen func(ctx context.Context, port int)) error {
 	nature := LISTENER_HTTP
 	if tlsConfig != nil {
 		nature = LISTENER_HTTPS
@@ -517,8 +518,8 @@ func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int, tlsConfi
 
 	// The announcement has to be withdrawn before the end of the process, or if the server fails
 	ctx, cancel := context.WithCancel(ctx)
-	var announcer sync.WaitGroup
-	defer announcer.Wait()
+	var background sync.WaitGroup
+	defer background.Wait()
 	defer cancel()
 
 	// Not e.Start() : it handles SIGINT / SIGTERM by itself, whereas this is up to main()
@@ -530,8 +531,8 @@ func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int, tlsConfi
 		GracefulTimeout: HTTP_SHUTDOWN_TIMEOUT,
 		// Only called once the port is really open
 		ListenerAddrFunc: func(addr net.Addr) {
-			if tcpAddr, ok := addr.(*net.TCPAddr); ok && tlsConfig == nil {
-				announcer.Go(func() { d.announce(ctx, tcpAddr.Port) })
+			if tcpAddr, ok := addr.(*net.TCPAddr); ok {
+				background.Go(func() { onOpen(ctx, tcpAddr.Port) })
 			}
 		},
 		// Otherwise written in JSON whatever the log level is. Frequent with HTTPS : clients refusing a self-signed certificate, for example

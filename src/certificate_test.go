@@ -260,20 +260,57 @@ func TestHTTPWithoutCertificate(t *testing.T) {
 
 func TestHTTPSIsAnnounced(t *testing.T) {
 	conf := testConfiguration()
-	conf.listenersConfiguration = []ListenerConfiguration{{active: true, nature: LISTENER_HTTP, port: 1}, {active: true, nature: LISTENER_HTTPS, port: 8443}}
-	d := NewDaemon(conf, instantRunner{})
 	for _, test := range []struct {
 		certificate       *certificateSource
+		open              bool
 		port, fingerprint bool
 	}{
-		{nil, false, false},
-		{&certificateSource{}, true, false},
-		{&certificateSource{fingerprint: "f00"}, true, true},
+		{nil, false, false, false},
+		{&certificateSource{fingerprint: "f00"}, false, false, false}, // port already used
+		{&certificateSource{}, true, true, false},
+		{&certificateSource{fingerprint: "f00"}, true, true, true},
 	} {
+		d := NewDaemon(conf, instantRunner{})
 		d.certificate = test.certificate
+		if test.open {
+			d.httpsPort.Store(8443)
+		}
 		service := d.newDiscoveryService(1)
 		if slices.Contains(service.Text, "https=8443") != test.port || slices.Contains(service.Text, "certsha256=f00") != test.fingerprint || service.Port != 1 {
 			t.Errorf("%+v: got %q, port %d", test, service.Text, service.Port)
+		}
+	}
+}
+
+// The first HTTPS listener can't be started : only the port of the second one must be announced
+func TestHTTPSPortIsOnlyKnownOnceOpen(t *testing.T) {
+	used, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer used.Close()
+	usedPort, otherPort := used.Addr().(*net.TCPAddr).Port, freePort(t)
+	for _, test := range []struct {
+		ports []int
+		want  int
+	}{
+		{[]int{usedPort}, 0},
+		{[]int{usedPort, otherPort}, otherPort},
+	} {
+		conf := testConfiguration()
+		for _, port := range test.ports {
+			conf.listenersConfiguration = append(conf.listenersConfiguration, ListenerConfiguration{active: true, nature: LISTENER_HTTPS, port: port})
+		}
+		d := NewDaemon(conf, instantRunner{})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		if err := d.Run(ctx); err != nil {
+			t.Error(err)
+		}
+		cancel()
+		// Would block if a listener that has failed was still expected
+		d.httpsStarting.Wait()
+		if got := int(d.httpsPort.Load()); got != test.want {
+			t.Errorf("%v: got port %d, want %d", test.ports, got, test.want)
 		}
 	}
 }

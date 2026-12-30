@@ -213,7 +213,7 @@ Default output from REST command is `XML` but may be switched from a configurati
 **Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed. The addresses of docker, virtual machines and interfaces without link are not announced, unless there is no other one ; the announced ones are in the logs. The announcement, readable by everybody on the network, contains the identifier and name of the host, its type of system (`linux`, `windows` or `darwin`), the name of this system (`Arch Linux`, `Windows 11 Pro`...), the version of the daemon, and the kind of authentication (without any credential).
 
 - Everybody on the network can read what is announced : name and identifier of the host, system, version, HTTP port, and type of authentication (never the commands, nor the credentials).
-- The announced port is always the HTTP one : a daemon with only an `HTTPS` listener is not announced. If there is also an `HTTPS` listener, its port (`https`) is added, and the SHA-256 fingerprint of the certificate (`certsha256`) if it is self-signed.
+- The announced port is always the HTTP one : a daemon with only an `HTTPS` listener is not announced. If there is also an `HTTPS` listener, and if it could be started, its port (`https`) is added, and the SHA-256 fingerprint of the certificate (`certsha256`) if it is self-signed.
 - UDP port `5353` has to be allowed by the firewall.
 - Only computers of the same local network see it : it usually does not go through routers, VLANs or VPNs.
 - To check it under linux : `avahi-browse -rt _sleep-on-lan._tcp`

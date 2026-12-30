@@ -76,6 +76,9 @@ type Daemon struct {
 	certificate    *certificateSource // nil if not available
 	certificateErr error
 
+	httpsStarting sync.WaitGroup // HTTPS listeners whose port is not open yet, and that have not failed either
+	httpsPort     atomic.Int32   // of the first HTTPS listener whose port is open, 0 if there is none
+
 	mutex      sync.Mutex         // protects what follows
 	executions map[int]*execution // by index in conf.Commands
 	last       *LastOperation     // nil until a command has been started
@@ -104,6 +107,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.certificate, d.certificateErr = loadCertificate(d.conf, d.identity)
 		if d.certificate != nil && d.certificate.fingerprint != "" {
 			logger.Infof("HTTPS uses a self-signed certificate, its SHA-256 fingerprint is [%s]", colorer.Green(d.certificate.fingerprint))
+		}
+	}
+
+	// Before all listeners too, as the announcement waits for the HTTPS ones
+	for _, listener := range d.conf.listenersConfiguration {
+		if listener.active && listener.nature == LISTENER_HTTPS {
+			d.httpsStarting.Add(1)
 		}
 	}
 
@@ -144,12 +154,17 @@ func (d *Daemon) listen(ctx context.Context, quit func(), listener ListenerConfi
 	case LISTENER_UDP:
 		return d.listenUDP(ctx, listener.port)
 	case LISTENER_HTTP:
-		return d.listenHTTP(ctx, quit, listener.port, nil)
+		return d.listenHTTP(ctx, quit, listener.port, nil, d.announce)
 	case LISTENER_HTTPS:
+		started := sync.OnceFunc(d.httpsStarting.Done)
+		defer started() // if it has failed
 		if d.certificateErr != nil {
 			return fmt.Errorf("no TLS certificate : %w", d.certificateErr)
 		}
-		return d.listenHTTP(ctx, quit, listener.port, &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: d.certificate.get})
+		return d.listenHTTP(ctx, quit, listener.port, &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: d.certificate.get}, func(_ context.Context, port int) {
+			d.httpsPort.CompareAndSwap(0, int32(port))
+			started()
+		})
 	}
 	return fmt.Errorf("unknown listener type")
 }
