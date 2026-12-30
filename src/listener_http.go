@@ -315,10 +315,64 @@ func requestedDelay(c *echo.Context) (time.Duration, error) {
 	return delay, nil
 }
 
+// handleIndex describes the host, its configuration and the state of the commands
+func (d *Daemon) handleIndex(c *echo.Context) error {
+	result := &RestResult{}
+	result.Application = Version.ApplicationName
+	result.Version = Version.GetVersion()
+	result.Commit = Version.Commit
+	if Version.CompilationTimestamp != "" {
+		result.CompilationTimestamp = Version.CompilationTimestamp
+	}
+	result.Id = d.identity.Id
+	result.Hostname = d.identity.Hostname
+	result.Os = runtime.GOOS
+	result.OsName = d.identity.OsName
+	result.Hosts = RestResultHosts{}
+	result.Listeners = RestResultListeners{}
+	result.Commands = RestResultCommands{}
+
+	for _, address := range LocalAddresses() {
+		result.Hosts.Hosts = append(result.Hosts.Hosts, RestResultHost{
+			Ip:                 address.Network.String(),
+			MacAddress:         address.MacAddress,
+			ReversedMacAddress: ReverseMacAddress(address.MacAddress),
+			Interface:          address.Interface,
+			Version:            address.Version(),
+			Scope:              address.Scope(),
+			Kind:               address.Kind,
+			Running:            address.Running,
+			Main:               address.Main,
+		})
+	}
+	for _, listenerConfiguration := range d.conf.listenersConfiguration {
+		result.Listeners.Listeners = append(result.Listeners.Listeners, RestResultListenerConfiguration{Type: listenerConfiguration.nature, Port: listenerConfiguration.port, Active: listenerConfiguration.active})
+	}
+
+	for _, commandConfiguration := range d.conf.Commands {
+		result.Commands.Commands = append(result.Commands.Commands, RestResultCommandConfiguration{Type: commandConfiguration.CommandType, Operation: commandConfiguration.Operation, Command: commandConfiguration.Command, IsDefault: commandConfiguration.IsDefault, Sensitive: commandConfiguration.Sensitive, Comment: commandConfiguration.Comment})
+	}
+
+	for _, pending := range d.Pending() {
+		result.Pending.Operations = append(result.Pending.Operations, RestResultPendingOperation{Operation: pending.Operation, Due: pending.Due.Format(time.RFC3339), Origin: pending.Origin.Source})
+	}
+	if last := d.Last(); last != nil {
+		result.LastOperation = &RestResultLastOperation{Operation: last.Operation, Time: last.Time.Format(time.RFC3339), Status: last.Status, Origin: last.Origin.Source}
+	}
+
+	return d.renderResult(c, http.StatusOK, result)
+}
+
 // newHTTPHandler registers all routes. ctx is the one of the daemon (and not of a request), quit stops the daemon
 func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	e := echo.New()
 	routes := []string{}
+	// A route registered twice is replaced by the last one
+	register := func(name string, handler echo.HandlerFunc) {
+		route := "/" + name
+		routes = append(routes, route)
+		e.GET(route, handler)
+	}
 
 	// Has to be done before routing (= Pre, not Use), in order to have /sleep/ handled like /sleep
 	e.Pre(middleware.RemoveTrailingSlash())
@@ -345,60 +399,11 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		})
 	}
 
-	route := "/"
-	routes = append(routes, route)
-	e.GET(route, func(c *echo.Context) error {
-		result := &RestResult{}
-		result.Application = Version.ApplicationName
-		result.Version = Version.GetVersion()
-		result.Commit = Version.Commit
-		if Version.CompilationTimestamp != "" {
-			result.CompilationTimestamp = Version.CompilationTimestamp
-		}
-		result.Id = d.identity.Id
-		result.Hostname = d.identity.Hostname
-		result.Os = runtime.GOOS
-		result.OsName = d.identity.OsName
-		result.Hosts = RestResultHosts{}
-		result.Listeners = RestResultListeners{}
-		result.Commands = RestResultCommands{}
-
-		for _, address := range LocalAddresses() {
-			result.Hosts.Hosts = append(result.Hosts.Hosts, RestResultHost{
-				Ip:                 address.Network.String(),
-				MacAddress:         address.MacAddress,
-				ReversedMacAddress: ReverseMacAddress(address.MacAddress),
-				Interface:          address.Interface,
-				Version:            address.Version(),
-				Scope:              address.Scope(),
-				Kind:               address.Kind,
-				Running:            address.Running,
-				Main:               address.Main,
-			})
-		}
-		for _, listenerConfiguration := range d.conf.listenersConfiguration {
-			result.Listeners.Listeners = append(result.Listeners.Listeners, RestResultListenerConfiguration{Type: listenerConfiguration.nature, Port: listenerConfiguration.port, Active: listenerConfiguration.active})
-		}
-
-		for _, commandConfiguration := range d.conf.Commands {
-			result.Commands.Commands = append(result.Commands.Commands, RestResultCommandConfiguration{Type: commandConfiguration.CommandType, Operation: commandConfiguration.Operation, Command: commandConfiguration.Command, IsDefault: commandConfiguration.IsDefault, Sensitive: commandConfiguration.Sensitive, Comment: commandConfiguration.Comment})
-		}
-
-		for _, pending := range d.Pending() {
-			result.Pending.Operations = append(result.Pending.Operations, RestResultPendingOperation{Operation: pending.Operation, Due: pending.Due.Format(time.RFC3339), Origin: pending.Origin.Source})
-		}
-		if last := d.Last(); last != nil {
-			result.LastOperation = &RestResultLastOperation{Operation: last.Operation, Time: last.Time.Format(time.RFC3339), Status: last.Status, Origin: last.Origin.Source}
-		}
-
-		return d.renderResult(c, http.StatusOK, result)
-	})
+	register("", d.handleIndex)
 
 	// N.B.: sleep operation is now registred through commands below
 	for _, command := range d.conf.Commands {
-		route = "/" + command.Operation
-		routes = append(routes, route)
-		e.GET(route, func(c *echo.Context) error {
+		register(command.Operation, func(c *echo.Context) error {
 			// Not from the URL : an operation may itself contain a "/"
 			operation := command.Operation
 			delay, err := requestedDelay(c)
@@ -416,9 +421,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	}
 
 	if !hasOperation(ROUTE_CANCEL) {
-		route := "/" + ROUTE_CANCEL
-		routes = append(routes, route)
-		e.GET(route, func(c *echo.Context) error {
+		register(ROUTE_CANCEL, func(c *echo.Context) error {
 			logger.Infof("Cancel command triggered (%s)", httpOrigin(c.Request()))
 			return d.renderResult(c, http.StatusOK, &RestOperationResult{Operation: ROUTE_CANCEL, Result: d.CancelPending()})
 		})
@@ -426,18 +429,14 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 
 	// Allows to check that the daemon is reachable, accepts the credentials and reacts, without executing anything
 	if !hasOperation(ROUTE_NOOP) {
-		route := "/" + ROUTE_NOOP
-		routes = append(routes, route)
-		e.GET(route, func(c *echo.Context) error {
+		register(ROUTE_NOOP, func(c *echo.Context) error {
 			logger.Infof("Noop command triggered from [%s], nothing to execute", colorer.Green(c.Request().RemoteAddr))
 			return d.renderResult(c, http.StatusOK, &RestOperationResult{Operation: ROUTE_NOOP, Result: true})
 		})
 	}
 
 	if !hasOperation(ROUTE_CERTIFICATE) {
-		route := "/" + ROUTE_CERTIFICATE
-		routes = append(routes, route)
-		e.GET(route, func(c *echo.Context) error {
+		register(ROUTE_CERTIFICATE, func(c *echo.Context) error {
 			content := d.certificate.publicPEM()
 			if content == nil {
 				return c.String(http.StatusNotFound, "No self-signed certificate on this host")
@@ -447,9 +446,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		})
 	}
 
-	route = "/" + ROUTE_QUIT
-	routes = append(routes, route)
-	e.GET(route, func(c *echo.Context) error {
+	register(ROUTE_QUIT, func(c *echo.Context) error {
 		result := &RestOperationResult{
 			Operation: "quit",
 			Result:    true,
@@ -460,15 +457,11 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		return d.renderResult(c, http.StatusOK, result)
 	})
 
-	route = "/" + ROUTE_STATE_LOCAL_ONLINE
-	routes = append(routes, route)
-	e.GET(route, func(c *echo.Context) error {
+	register(ROUTE_STATE_LOCAL_ONLINE, func(c *echo.Context) error {
 		return c.String(http.StatusOK, "true")
 	})
 
-	route = "/" + ROUTE_STATE_LOCAL
-	routes = append(routes, route)
-	e.GET(route, func(c *echo.Context) error {
+	register(ROUTE_STATE_LOCAL, func(c *echo.Context) error {
 		result := &RestStateResult{
 			Host:  "localhost",
 			State: HOST_STATE_ONLINE,
@@ -476,9 +469,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		return d.renderResult(c, http.StatusOK, result)
 	})
 
-	route = "/" + ROUTE_STATE_IP
-	routes = append(routes, route)
-	e.GET(route, func(c *echo.Context) error {
+	register(ROUTE_STATE_IP, func(c *echo.Context) error {
 		ip := c.Param("ip")
 		result := pingIp(ip)
 		return d.renderResult(c, http.StatusOK, result)
@@ -493,9 +484,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		return c.XMLPretty(http.StatusOK, result, "  ")
 	*/
 
-	route = "/" + ROUTE_WOL
-	routes = append(routes, route)
-	e.GET(route, func(c *echo.Context) error {
+	register(ROUTE_WOL, func(c *echo.Context) error {
 		mac := c.Param("mac")
 		logger.Infof("Now sending wol magic packet to MAC address [" + mac + "]")
 		err := wakeOnLan(mac, d.conf.BroadcastIP)
