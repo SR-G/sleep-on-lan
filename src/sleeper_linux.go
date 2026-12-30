@@ -28,25 +28,28 @@ func ExecuteCommand(command CommandConfiguration) error {
 	return executeExternalCommand(command, fallbackCommandLinux)
 }
 
+// readFirstFile returns the content of the first file that is readable and not empty. An error is only returned if there is none
+func readFirstFile(names ...string) (string, error) {
+	var errs []error
+	for _, name := range names {
+		content, err := os.ReadFile(name)
+		if err == nil && len(content) > 0 {
+			return string(content), nil
+		}
+		if err == nil {
+			err = fmt.Errorf("file [%s] is empty", name)
+		}
+		errs = append(errs, err)
+	}
+	return "", errors.Join(errs...)
+}
+
 // readMachineId : the second file only exists on some systems without systemd
 func readMachineId() (string, error) {
-	content, err := os.ReadFile("/etc/machine-id")
-	if err != nil || len(content) == 0 {
-		var other error
-		content, other = os.ReadFile("/var/lib/dbus/machine-id")
-		err = errors.Join(err, other)
-	}
-	return string(content), err
+	return readFirstFile("/etc/machine-id", "/var/lib/dbus/machine-id")
 }
 
 func readOsName() (string, error) {
-	content, err := os.ReadFile("/etc/os-release")
-	if err != nil {
-		var other error
-		content, other = os.ReadFile("/usr/lib/os-release")
-		if other != nil {
-			return "", errors.Join(err, other)
-		}
-	}
-	return parseOsRelease(string(content)), nil
+	content, err := readFirstFile("/etc/os-release", "/usr/lib/os-release")
+	return parseOsRelease(content), err
 }
