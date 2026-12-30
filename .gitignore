@@ -6,6 +6,8 @@ target/
 work/
 *.exe
 *.pid
+*.crt
 pkg/
 src/sol
 src/sol.json
+sol-tls.pem
