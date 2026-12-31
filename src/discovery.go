@@ -128,7 +128,7 @@ func (d *Daemon) newDiscoveryService(port int) *zeroconf.Service {
 		"name=" + truncate(d.identity.Hostname, maxAnnouncedHostname),
 		"os=" + runtime.GOOS,
 		"version=" + Version.GetVersion(),
-		"auth=" + d.conf.Auth.modes(),
+		"auth=" + strings.Join(d.conf.Auth.modes(), ","),
 	}
 	if d.identity.OsName != "" {
 		service.Text = append(service.Text, "osname="+truncate(d.identity.OsName, maxAnnouncedOsName))

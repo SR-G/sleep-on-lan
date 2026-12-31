@@ -12,3 +12,7 @@ func ReverseMacAddress(address string) string {
 	}
 	return strings.Join(tokens, ":")
 }
+
+func HidePassword(s string) string {
+	return strings.Repeat("*", len(s))
+}

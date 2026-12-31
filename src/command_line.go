@@ -10,6 +10,8 @@ import (
 
 const COMMAND_GENERATE_CONFIGURATION CommandLineAction = "generate-configuration"
 
+const flagReleaseConsole = "release-console"
+
 // CommandLineAction is the optional action to run instead of starting the daemon
 type CommandLineAction string
 
@@ -26,7 +28,11 @@ func (CommandLineAction) EnumValues() []string {
 type CommandLineOptions struct {
 	ConfigurationFileName string            `arg:"short=c,long=config,value_name=file,help=Configuration file to use (optional\\, default is 'sol.json' next to the binary)"`
 	Verbose               bool              `arg:"short=v,long=verbose,help=Force DEBUG log level (will override what may be defined in JSON configuration)"`
+	ReleaseConsole        bool              `arg:"long=release-console,help=Windows only : always release the console at startup\\, or never with --no-release-console (default : only when nobody can see it\\, like for a service)"`
 	Action                CommandLineAction `arg:"positional,value_name=command,help=Optional command (generate-configuration : generate a default configuration JSON file)"`
+
+	// Whether --release-console or --no-release-console was given : otherwise, the daemon decides by itself
+	releaseConsoleGiven bool
 }
 
 // "sol help" and "sol version" are aliases of the corresponding flags
@@ -59,6 +65,8 @@ func parseCommandLine(args []string, options *CommandLineOptions, stdout, stderr
 		fmt.Fprintf(stderr, "%v\nUse --help to list the available options\n", err)
 		return argweave.OS_EXIT_OPTIONS_IN_ERROR, true
 	}
+
+	_, options.releaseConsoleGiven = parser.Sources()[flagReleaseConsole]
 
 	switch command {
 	case argweave.COMMAND_HELP:

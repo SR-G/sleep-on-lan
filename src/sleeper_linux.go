@@ -64,4 +64,4 @@ func readOsName() (string, error) {
 }
 
 // releaseConsole : only windows starts another process for the console
-func releaseConsole() {}
+func releaseConsole(force bool) {}

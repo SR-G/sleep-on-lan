@@ -63,7 +63,7 @@ Files are selected by Go's `_<goos>.go` filename suffix. Each platform must defi
 | `readMachineId() (string, error)` | Raw identifier of the operating system: `/etc/machine-id`, `MachineGuid` (Windows registry), `IOPlatformUUID` (macOS). An error is not a problem, see [Discovery contract](#discovery-contract) |
 | `readOsName() (string, error)` | Name of the operating system, for display: `os-release` file, Windows registry, `sw_vers` (macOS). It is public: no patch level. An error is not a problem |
 | `shellCommand(string) (*exec.Cmd, error)` | Prepare a command line for the shell of the system, without running it: `/bin/sh -c`, or `cmd.exe /D /S /C` with a raw `CmdLine`, as `cmd.exe` does not understand Go's escaping |
-| `releaseConsole()` | Called once, before the daemon starts. Windows: leave the console when nobody can see it, so that its `conhost.exe` ends (see [Behaviour worth knowing](#behaviour-worth-knowing)). Does nothing elsewhere |
+| `releaseConsole(force bool)` | Called once, before the daemon starts, except with `--no-release-console`. Windows: leave the console when nobody can see it, or always with `force` (`--release-console`), so that its `conhost.exe` ends (see [Behaviour worth knowing](#behaviour-worth-knowing)). Does nothing elsewhere |
 | `ExecuteCommand(CommandConfiguration) error` | Run a command according to its type. The result is only logged by `start` (`daemon.go`) |
 
 | | Default commands | Types supported |
@@ -76,7 +76,7 @@ Any other target fails to compile on exactly these seven symbols.
 
 ## Behaviour worth knowing
 
-- **On Windows, the console is released in session 0** (services, `SYSTEM` tasks), once no other process uses it: NSSM only leaves it after having started the daemon, and a shell opened through SSH must keep it. The binary remains a console program, as a GUI one (`-H=windowsgui`) would display nothing in a terminal. Without console, the daemon can't receive the Ctrl+C sent by NSSM or WinSW to stop it: it is killed, so the announcement is not withdrawn and ongoing requests are cut.
+- **On Windows, the console is released in session 0** (services, `SYSTEM` tasks), once no other process uses it: NSSM only leaves it after having started the daemon, and a shell opened through SSH must keep it. `--release-console` skips both conditions, `--no-release-console` keeps the console. The binary remains a console program, as a GUI one (`-H=windowsgui`) would display nothing in a terminal. Without console, the daemon can't receive the Ctrl+C sent by NSSM or WinSW to stop it: it is killed, so the announcement is not withdrawn and ongoing requests are cut.
 - **Ports:** a listener with a missing or invalid port (outside 1 to 65535) uses `DEFAULT_PORT_UDP` (9), `DEFAULT_PORT_HTTP` (8009) or `DEFAULT_PORT_HTTPS` (8443).
 - **HTTPS serves the same routes as HTTP.** Its certificate is loaded in `Run` before any listener starts, as the announcement describes it. If it can't be loaded, only the HTTPS listener fails, like for a port already used.
 - **`sol-tls.pem` is never overwritten while it is valid or unreadable**, only once expired: clients may have pinned its fingerprint. It is the only file written by the running daemon, in `conf.directory`. Tests leave this field empty (nothing is written) or use a temporary folder.

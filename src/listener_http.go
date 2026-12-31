@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	sulslices "github.com/SR-G/sul/collections"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 	probing "github.com/prometheus-community/pro-bing"
@@ -514,7 +515,14 @@ func (d *Daemon) listenHTTP(ctx context.Context, handler http.Handler, port int,
 	if d.conf.Auth.isEmpty() {
 		logger.Infof("%s starting on port [%s], without auth", nature, colorer.Green(port))
 	} else {
-		logger.Infof("%s starting on port [%s], with auth activated [%s] : %s", nature, colorer.Green(port), colorer.Green(d.conf.Auth.modes()), d.conf.Auth)
+		authAsString := ""
+		if sulslices.IsSliceContainingValue(d.conf.Auth.modes(), AUTH_MODE_BASIC) {
+			authAsString = ", login [" + colorer.Green(d.conf.Auth.Login) + "], " + colorer.Green(HidePassword(d.conf.Auth.Password)) + "]"
+		}
+		if sulslices.IsSliceContainingValue(d.conf.Auth.modes(), AUTH_MODE_KEY) {
+			authAsString = ", key [" + colorer.Green(HidePassword(d.conf.Auth.Key)) + "]"
+		}
+		logger.Infof("%s starting on port [%s], with auth activated [%s]%s", nature, colorer.Green(port), colorer.Green(strings.Join(d.conf.Auth.modes(), ", ")), authAsString)
 	}
 
 	// The announcement has to be withdrawn before the end of the process, or if the server fails

@@ -124,6 +124,15 @@ Reference : [nssm](https://nssm.cc/usage)
 
 When started by one of these solutions, the daemon releases its console a few moments after its start, so that no `conhost.exe` process remains. It can then no longer receive the Ctrl+C sent by WinSW or NSSM to stop it : stopping the service ends the process abruptly (after a few seconds with NSSM).
 
+If this does not suit your situation, add one of these parameters to the command line of the daemon :
+
+| Parameter | Effect |
+| --- | --- |
+| `--no-release-console` | The console is never released : the `conhost.exe` process remains, and the daemon can receive Ctrl+C |
+| `--release-console` | The console is always released, immediately, even when the daemon is started by hand or by a task of a regular user. In a terminal, nothing more is then displayed, errors included, and Ctrl+C no longer stops the daemon : redirect the logs to a file (`2> sol.log`) to keep them |
+
+They have no effect on Linux and macOS.
+
 ### Under old windows versions
 
 `go`, the language used by this project, no longer supports the versions older than Windows 10 and Windows Server 2016. For them, use the `sol-windows7-*` archives : same program, same features, but built with [go-legacy-win7](https://github.com/thongtech/go-legacy-win7), an unofficial version of `go`. On Windows 10 or later, prefer the regular archives.

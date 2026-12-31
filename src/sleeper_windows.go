@@ -154,8 +154,15 @@ func readOsName() (string, error) {
 // releaseConsole ends the conhost.exe process that windows starts with each console program, as it uses more memory than the daemon.
 // Only in session 0 (services, tasks of the SYSTEM user), where nobody sees the console, and only if no other program uses it :
 // a shell opened through SSH is in session 0 too.
-// NSSM creates the console itself, and only leaves it once the daemon is started : hence the attempts, in the background
-func releaseConsole() {
+// NSSM creates the console itself, and only leaves it once the daemon is started : hence the attempts, in the background.
+// With force (--release-console), the console is released immediately, whatever the session and the other programs using it are
+func releaseConsole(force bool) {
+	if force {
+		if consoleProcessCount() > 0 {
+			freeConsoleAndLog("as requested by --release-console")
+		}
+		return
+	}
 	var session uint32
 	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session); err != nil || session != 0 {
 		return
@@ -166,15 +173,19 @@ func releaseConsole() {
 			case 0: // no console
 				return
 			case 1:
-				if err := freeConsole(); err != nil {
-					logger.Warningf("Can't release the console : %v", err)
-				} else {
-					logger.Infof("Console released, as nobody can see it")
-				}
+				freeConsoleAndLog("as nobody can see it")
 				return
 			}
 		}
 	}()
+}
+
+func freeConsoleAndLog(reason string) {
+	if err := freeConsole(); err != nil {
+		logger.Warningf("Can't release the console : %v", err)
+	} else {
+		logger.Infof("Console released, %s", reason)
+	}
 }
 
 // consoleProcessCount returns the number of processes using the console of the daemon, itself included, or 0 without any console

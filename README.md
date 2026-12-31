@@ -511,10 +511,11 @@ ARGS:
     [COMMAND]  Optional command (generate-configuration : generate a default configuration JSON file) [values: generate-configuration]
 
 OPTIONS:
-    -c, --config <FILE>  Configuration file to use (optional, default is 'sol.json' next to the binary)
-    -v, --verbose        Force DEBUG log level (will override what may be defined in JSON configuration)
-    -h, --help           Print help information
-    -V, --version        Print version information
+        --release-console  Windows only : always release the console at startup, or never with --no-release-console (default : only when nobody can see it, like for a service)
+    -c, --config <FILE>    Configuration file to use (optional, default is 'sol.json' next to the binary)
+    -v, --verbose          Force DEBUG log level (will override what may be defined in JSON configuration)
+    -h, --help             Print help information
+    -V, --version          Print version information
 ```
 <!-- weavehelp:end -->
 
@@ -525,6 +526,7 @@ Summary of the options :
 | --- | --- | --- |
 | `--config` | `-c` | Configuration file to use (optional, default is 'sol.json' next to the binary) |
 | `--verbose` | `-v` | Force DEBUG log level (will override what may be defined in JSON configuration) |
+| `--release-console` | - | Windows only : always release the console at startup, or never with --no-release-console (default : only when nobody can see it, like for a service) |
 | `<COMMAND>` | - | Optional command (generate-configuration : generate a default configuration JSON file) |
 <!-- weavedoc:end -->
 

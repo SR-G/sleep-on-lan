@@ -103,23 +103,23 @@ func (a AuthConfiguration) hasKey() bool { return a.Key != "" }
 func (a AuthConfiguration) isEmpty() bool { return !a.hasBasic() && !a.hasKey() }
 
 // modes describes the accepted authentications, without any secret
-func (a AuthConfiguration) modes() string {
+func (a AuthConfiguration) modes() []string {
 	switch {
 	case a.hasBasic() && a.hasKey():
-		return AUTH_MODE_BASIC + "," + AUTH_MODE_KEY
+		return []string{AUTH_MODE_BASIC, AUTH_MODE_KEY}
 	case a.hasBasic():
-		return AUTH_MODE_BASIC
+		return []string{AUTH_MODE_BASIC}
 	case a.hasKey():
-		return AUTH_MODE_KEY
+		return []string{AUTH_MODE_KEY}
 	}
-	return AUTH_MODE_NONE
+	return []string{AUTH_MODE_NONE}
 }
 
 // String hides the password and the key (same length) whenever the configuration is logged
 func (a AuthConfiguration) String() string {
-	result := "{Login:" + a.Login + " Password:" + strings.Repeat("*", len(a.Password))
+	result := "{Login:" + a.Login + " Password:" + HidePassword(a.Password)
 	if a.hasKey() {
-		result += " Key:" + strings.Repeat("*", len(a.Key))
+		result += " Key:" + HidePassword(a.Key)
 	}
 	return result + "}"
 }

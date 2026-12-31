@@ -244,6 +244,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	// Once the daemon is stopping, a second signal kills it immediately
 	context.AfterFunc(ctx, stop)
-	releaseConsole()
+	if options.ReleaseConsole || !options.releaseConsoleGiven {
+		releaseConsole(options.ReleaseConsole)
+	}
 	os.Exit(startDaemon(ctx, options))
 }
