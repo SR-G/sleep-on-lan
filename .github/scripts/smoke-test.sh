@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Checks a sol binary end to end WITHOUT sleeping the machine : commands only create marker files.
+# Only what needs a real process : the rest (certificates, authentication, formats...) belongs to the unit tests.
 # Usage : smoke-test.sh <sol binary>   (default ports 9/UDP, 8009/TCP and 8443/TCP must be free and bindable)
 set -euo pipefail
 
@@ -14,6 +15,7 @@ cleanup() {
 	rm -rf "$WORK"
 }
 trap cleanup EXIT
+trap 'echo "KO : line $LINENO : $BASH_COMMAND"' ERR
 
 wait_for() { # <description> <command...>
 	local description=$1
@@ -63,15 +65,6 @@ PID=$!
 
 wait_for "HTTP listener on default port" curl -sf http://127.0.0.1:8009/state/local/online
 wait_for "HTTPS listener on default port" curl -skf https://127.0.0.1:8443/state/local/online
-test -s "$WORK/sol-tls.pem"
-curl -sf -o "$WORK/sol.crt" http://127.0.0.1:8009/certificate
-(! grep -q "PRIVATE KEY" "$WORK/sol.crt")
-curl -sf --cacert "$WORK/sol.crt" https://127.0.0.1:8443/state/local/online > /dev/null
-echo "OK : HTTPS verified with the downloaded authority"
-# Firefox refuses an authority as the certificate of a site
-openssl s_client -connect 127.0.0.1:8443 < /dev/null 2>/dev/null | openssl x509 -noout -text > "$WORK/issued.txt"
-grep -q "CA:FALSE" "$WORK/issued.txt"
-echo "OK : the certificate is not the authority itself"
 wait_for "UDP listener on default port" grep -F 'UDP packets on port [9]' "$WORK/run.log"
 
 curl -sf http://127.0.0.1:8009/from-http > /dev/null

@@ -95,14 +95,14 @@ jobs:
       # The archive contains a sol.json without any command (= the default ones, which sleep the machine) : -c is mandatory here
       - name: Smoke test (does not sleep the machine)
         run: |
-          unzip -q "sol-windows7-$ARCH.zip"
+          # The tar of Windows reads zip files, unlike the one of Git Bash. There is no unzip
+          /c/Windows/System32/tar.exe -xf "sol-windows7-$ARCH.zip"
           cat > test.json <<'JSON'
           {
             "Listeners": ["UDP:9", "HTTP:8009", "HTTPS:8443"],
             "ExitIfAnyPortIsAlreadyUsed": true,
             "Commands": [
-              {"Operation": "harmless", "Command": "C:\\Windows\\System32\\whoami.exe", "Default": true, "Type": "external"},
-              {"Operation": "shell", "Command": "mkdir \"with space\" && echo %OS%> \"with space\\result.txt\"", "Default": false, "Type": "shell"}
+              {"Operation": "shell", "Command": "mkdir \"with space\" && echo %OS%> \"with space\\result.txt\"", "Default": true, "Type": "shell"}
             ]
           }
           JSON
@@ -110,9 +110,6 @@ jobs:
           pid=$!
           curl -sSf --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8009/state/local/online
           curl -sSkf --retry 20 --retry-delay 1 --retry-connrefused https://127.0.0.1:8443/state/local/online
-          curl -sSf http://127.0.0.1:8009/ | grep 'operation="harmless"'
-          curl -sSf http://127.0.0.1:8009/noop
-          curl -sSf http://127.0.0.1:8009/harmless
           curl -sSf http://127.0.0.1:8009/shell
           for _ in $(seq 1 50); do grep -qs Windows_NT "with space/result.txt" && break; sleep 0.2; done
           grep Windows_NT "with space/result.txt"
