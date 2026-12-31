@@ -6,6 +6,8 @@
     - [Sleep through UDP](#sleep-through-udp)
     - [Sleep through REST service](#sleep-through-rest-service)
   - [Configuration](#configuration)
+    - [Hibernate or sleep on windows](#hibernate-or-sleep-on-windows)
+      - [With PsShutdown](#with-psshutdown)
     - [HTTPS](#https)
       - [With a self-signed certificate (default)](#with-a-self-signed-certificate-default)
       - [Install the authority on a client](#install-the-authority-on-a-client)
@@ -305,6 +307,8 @@ Example 2 : force sleep on windows through the rundll32.exe trick (and not throu
     }]
 </pre>
 
+`rundll32.exe` does not really pass these arguments to windows : if hibernation is enabled, the computer may hibernate instead of sleeping. Prefer the built-in commands or PsShutdown, see [Hibernate or sleep on windows](#hibernate-or-sleep-on-windows).
+
 Example 3 : default operation will put the computer to sleep on linux and a second operation will be published to shutdown the computer through HTTP.
 
 <pre>
@@ -344,6 +348,66 @@ Example 5 : program whose path contains spaces, on windows.
         "Command" : "\"C:\\Program Files\\My Backup\\backup.exe\" /quiet"
     }]
 </pre>
+
+### Hibernate or sleep on windows
+
+On windows, `sleep`, `hibernate` and `shutdown` are built in, but only `sleep` is the default command, thus the one triggered by UDP packets. Without any `Commands` in `sol.json`, `hibernate` is only available through `http://<IP>:<HTTP PORT>/hibernate`.
+
+To hibernate when a UDP packet is received, define it as the default command, then restart the daemon :
+
+<pre>
+  "Commands" : [ 
+    {
+        "Operation" : "hibernate",
+        "Type" : "internal-dll",
+        "Default" : true
+    },
+    {
+        "Operation" : "sleep",
+        "Type" : "internal-dll",
+        "Default" : false
+    }]
+</pre>
+
+As soon as `Commands` is defined, it replaces all the built-in commands : also add `shutdown` (same type) if you need it.
+
+Hibernation has to be enabled in windows. As administrator :
+
+<pre>
+powercfg /hibernate on
+powercfg /a
+</pre>
+
+The second command lists the sleep states available on the computer, and why the other ones are not.
+
+Waking the computer up afterwards depends on its BIOS / UEFI and on the settings of its network card, not on Sleep-On-LAN.
+
+#### With PsShutdown
+
+[PsShutdown](https://learn.microsoft.com/en-us/sysinternals/downloads/psshutdown), a free Microsoft tool (Sysinternals), is an alternative if the built-in commands do not suit your computer, or for other actions. It is not included in the archives : download it (it is part of PsTools), and give its full path.
+
+<pre>
+  "Commands" : [ 
+    {
+        "Operation" : "hibernate",
+        "Command" : "C:\\Tools\\PsTools\\psshutdown64.exe -accepteula -h -t 0",
+        "Default" : true
+    }]
+</pre>
+
+| Option | Action |
+| --- | --- |
+| `-d` | Sleep |
+| `-h` | Hibernate |
+| `-x` | Turn the monitor off, which starts Modern Standby on the computers that support it |
+| `-k` | Power off |
+| `-r` | Restart |
+| `-l` | Lock the computer |
+| `-o` | Log the user off |
+| `-t 0` | No countdown (20 seconds by default) |
+| `-accepteula` | Accept the license. Otherwise, its first run for each user displays a window, that nobody sees when the daemon is a service |
+
+If its path contains spaces, use the type "shell" (see example 5 above).
 
 ### HTTPS
 
@@ -515,6 +579,8 @@ Just launch either `sol generate-configuration` (console output) or `sol --confi
 ### Troubleshooting
 
 If Sleep-on-LAN cannot be triggered remotely, but the service is running and the ports are open, a firewall may be in the way : see [Firewall](INSTALL.md#firewall).
+
+If a windows computer sleeps instead of hibernating, or does not hibernate at all : see [Hibernate or sleep on windows](#hibernate-or-sleep-on-windows).
 
 ### Logs
 

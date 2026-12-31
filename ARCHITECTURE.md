@@ -87,7 +87,7 @@ Any other target fails to compile on exactly these seven symbols.
 - **The user's certificate files are checked at each TLS connection** and read again if their modification time has changed. The previous certificate is kept on error.
 - **Trailing slashes are ignored:** `/sleep/` is the same as `/sleep`.
 - **`/wol/:mac` only reports the sending:** `successful: true` means that the packet left, not that the host woke up. An invalid MAC or a send error gives `false`, still with status 200.
-- **UDP matching is loose.** Bytes 6 to 11 are read, reversed and compared with local MACs. Neither the `FF` header nor the 16 repetitions are checked, so any packet of 12 bytes or more with the right bytes triggers the command.
+- **UDP matching is loose.** Bytes 6 to 11 are read, reversed and compared with local MACs. Neither the `FF` header nor the 16 repetitions are checked, so any packet of 12 bytes or more with the right bytes triggers the command. Only an all-zero MAC is always ignored: it would match the Windows tunnel interfaces (`00:00:00:00:00:00:00:e0`), as addresses are compared by prefix.
 - **Only interfaces that have an IP address count**, because `LocalNetworkMap` is keyed by address.
 - **UDP runs only the default command**; HTTP reaches all of them.
 - **A command never runs twice at the same time.** While it is waiting for a configured delay or running, other triggers for it are dropped, whether they come from UDP or HTTP (which then answers `successful: false`). Different commands do not block each other. A command that never ends can therefore not be triggered again. Processes that it leaves in the background do not count: their output is dropped 2 seconds after its end (`OUTPUT_WAIT_DELAY`).

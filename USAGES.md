@@ -129,3 +129,10 @@ A windows computer can also be shut down (not put to sleep) from linux with samb
 
 <pre>net rpc SHUTDOWN -f -I xxx.xxx.xxx.xxx -U uname%psswd
 </pre>
+
+From another windows computer, [PsShutdown](https://learn.microsoft.com/en-us/sysinternals/downloads/psshutdown) (Microsoft Sysinternals) can also put it to sleep (`-d`) or hibernate it (`-h`), using an administrator account of the remote computer (the password is asked) :
+
+<pre>psshutdown64.exe \\xxx.xxx.xxx.xxx -u uname -h -t 0
+</pre>
+
+It can also be the command executed by Sleep-On-LAN : see [With PsShutdown](README.md#with-psshutdown).

@@ -43,6 +43,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - `/state/ip/<ip>` answers as soon as the host replies to a ping, instead of after 2 seconds.
 - A command is never executed twice at the same time : while it is waiting or running, other requests for it are ignored (and the HTTP result is `false`).
 - Documentation to start the program with the Windows Task Scheduler, without any extra tool.
+- Documentation to hibernate by default on Windows, instead of sleeping, with the built-in command or with PsShutdown ([#57](https://github.com/SR-G/sleep-on-lan/issues/57)) : see [Hibernate or sleep on windows](https://github.com/SR-G/sleep-on-lan/blob/master/README.md#hibernate-or-sleep-on-windows).
 - Configuration file (`winsw/sol-service.xml`, in the Windows archives) and documentation to run the program as a service with [WinSW](https://github.com/winsw/winsw), as an alternative to NSSM.
 - In the Windows archives, the NSSM scripts are now in a `nssm` folder, and no longer contain any path to adjust. The installation script also starts the service, and avoids the start failure of NSSM 2.24 on Windows 10 or later ([#8](https://github.com/SR-G/sleep-on-lan/issues/8)).
 - The documentation is now split : [installation](https://github.com/SR-G/sleep-on-lan/blob/master/INSTALL.md) on each system, and [usages](https://github.com/SR-G/sleep-on-lan/blob/master/USAGES.md) with other programs (Home Assistant, openHAB, curl...). It also explains how to solve the services that do not start with NSSM 2.24 on Windows 10 or later ([#8](https://github.com/SR-G/sleep-on-lan/issues/8)).
@@ -51,6 +52,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 ### Fixed
 
 - UDP packets that are too short to be magic packets no longer put the computer to sleep ([#52](https://github.com/SR-G/sleep-on-lan/pull/52)).
+- UDP packets filled with zeros no longer put the computer to sleep, which could happen on Windows with a tunnel interface (Teredo, for example).
 - The reason why the daemon can't start, or stops on an error, is always written on stderr, even when `LogLevel` is `OFF`.
 - `sol.json` is now found next to the binary when `sol` is started through the `PATH`. Previously, it was searched in the current folder, which is no longer used : if you relied on it, give the file with `--config`.
 - A command that leaves a process running in the background (a script starting another program, for example) is now considered as ended, and can be triggered again. Such a process should redirect its own output, which is no longer read 2 seconds after the end of the command.
