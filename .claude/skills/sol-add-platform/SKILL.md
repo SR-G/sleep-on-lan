@@ -5,7 +5,7 @@ description: Add or change support for an operating system in Sleep-On-LAN, in p
 
 # Add a platform
 
-1. Create `src/sleeper_<goos>.go` with the three symbols of the platform contract in `ARCHITECTURE.md`. Set `conf.Commands`, not the global `configuration`.
+1. Create `src/sleeper_<goos>.go` with the symbols of the platform contract in `ARCHITECTURE.md`. Set `conf.Commands`, not the global `configuration`.
 2. Leave the listeners and the other platforms' files alone.
 3. Vet and build every platform and architecture, then follow `sol-verify`.
 4. Makefile: add `<goos>_<goarch>` to `PLATFORMS`, and a new system to the loop in `lint`. Every system except Linux is released as an archive and needs a `resources/script/<goos>/` folder with at least one file.
@@ -17,7 +17,7 @@ Implemented in `sleeper_darwin.go`, based on draft PR #54 by Wael Nasreddine (ka
 
 ## Design
 
-- Same shape as `sleeper_linux.go`; `external` commands only.
+- Same shape as `sleeper_linux.go`; `external` and `shell` commands only.
 - One default command, `sleep`: `/usr/bin/pmset sleepnow`. The absolute path avoids depending on the service's `PATH`.
 - Configuration paths: the same two `/etc` files as Linux.
 - Targets: `darwin/arm64` and `darwin/amd64`.

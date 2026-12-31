@@ -24,13 +24,16 @@ func Execute(command string) (bool, string, error) {
 	}
 	head := parts[0]
 	parts = parts[1:]
+	return run(exec.Command(head, parts...), command)
+}
 
-	cmd := exec.Command(head, parts...)
+// run executes a prepared command, commandLine being only used in the logs. The returned output contains both stdout and stderr
+func run(cmd *exec.Cmd, commandLine string) (bool, string, error) {
 	cmd.WaitDelay = OUTPUT_WAIT_DELAY
 	out, err := cmd.CombinedOutput()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		// Only returned if the command itself was successful
-		logger.Debugf("Command [%s] has ended, but has left a process running in the background", command)
+		logger.Debugf("Command [%s] has ended, but has left a process running in the background", commandLine)
 		err = nil
 	}
 	output := strings.TrimSpace(string(out))
@@ -46,13 +49,36 @@ func executeExternalCommand(command CommandConfiguration, fallback string) error
 	if commandLine == "" {
 		commandLine = fallback
 	}
+	logExecution(command, commandLine)
+	_, output, err := Execute(commandLine)
+	return executionError(commandLine, output, err)
+}
+
+// executeShellCommand has the command line interpreted by the shell of the system (see shellCommand). The returned error contains the output
+func executeShellCommand(command CommandConfiguration) error {
+	if strings.TrimSpace(command.Command) == "" {
+		return errors.New("empty shell command")
+	}
+	cmd, err := shellCommand(command.Command)
+	if err != nil {
+		return fmt.Errorf("no shell available : %w", err)
+	}
+	logExecution(command, command.Command)
+	_, output, err := run(cmd, command.Command)
+	return executionError(command.Command, output, err)
+}
+
+func logExecution(command CommandConfiguration, commandLine string) {
 	username := "UNDEFINED"
 	if current, err := user.Current(); err == nil {
 		username = current.Username + "(" + current.Uid + ")"
 	}
 	logger.Infof("Executing operation [%s], type [%s], command [%s], current user [%s]", command.Operation, command.CommandType, commandLine, username)
-	if _, output, err := Execute(commandLine); err != nil {
-		return fmt.Errorf("command line is [%s], output is : %s, error is : %w", commandLine, output, err)
+}
+
+func executionError(commandLine string, output string, err error) error {
+	if err == nil {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("command line is [%s], output is : %s, error is : %w", commandLine, output, err)
 }

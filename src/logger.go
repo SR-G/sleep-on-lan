@@ -111,7 +111,10 @@ func appendAttribute(result *strings.Builder, group string, attr slog.Attr) {
 		}
 		return
 	}
-	result.WriteString(" " + quoteIfNeeded(group+attr.Key) + "=" + quoteIfNeeded(value.String()))
+	result.WriteString(" ")
+	result.WriteString(quoteIfNeeded(group + attr.Key))
+	result.WriteString("=")
+	result.WriteString(quoteIfNeeded(value.String()))
 }
 
 // quoteIfNeeded keeps the attributes on a single line, and distinguishable from each other

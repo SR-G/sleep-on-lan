@@ -53,7 +53,8 @@ cat > "$WORK/sol.json" <<JSON
   "Commands": [
     {"Operation": "from-udp", "Command": "/usr/bin/touch $WORK/udp", "Default": true, "Type": "external"},
     {"Operation": "from-http", "Command": "/usr/bin/touch $WORK/http", "Default": false, "Type": "external"},
-    {"Operation": "background", "Command": "$WORK/background.sh", "Default": false, "Type": "external"}
+    {"Operation": "background", "Command": "$WORK/background.sh", "Default": false, "Type": "external"},
+    {"Operation": "shell", "Command": "FILE='with space' && echo ok | cat > \\"$WORK/\$FILE\\"", "Default": false, "Type": "shell"}
   ]
 }
 JSON
@@ -76,6 +77,9 @@ wait_for "UDP listener on default port" grep -F 'UDP packets on port [9]' "$WORK
 curl -sf http://127.0.0.1:8009/from-http > /dev/null
 wait_for "command executed through HTTP" test -f "$WORK/http"
 test ! -f "$WORK/udp"
+
+curl -sf http://127.0.0.1:8009/shell > /dev/null
+wait_for "command interpreted by a shell" grep -x ok "$WORK/with space"
 
 triggered_again
 wait_for "command leaving a background process" test -s "$WORK/background.pids"

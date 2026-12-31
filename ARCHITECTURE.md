@@ -25,12 +25,12 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 | `sleeper_linux.go`, `sleeper_windows.go`, `sleeper_darwin.go` | Platform contract (below) |
 | `local_address.go` | IP addresses of the host and their metadata (IP version, scope, kind of interface, main one) |
 | `utils_network.go` | Interfaces, magic packet encoding and sending |
-| `utils_system.go` | `executeExternalCommand`, shared by all platforms, and `Execute`: run an external command |
+| `utils_system.go` | `executeExternalCommand` and `executeShellCommand`, shared by all platforms: run a command, without or with a shell |
 
 ## Startup
 
 1. The first existing file wins: `--config`, then the platform paths (Linux and macOS: `/etc/sol.json`, `/etc/sleep-on-lan.json`), then `sol.json` beside the binary (`binaryFolders`: beside the symbolic link used to call it, if any, then beside the real file; never in the current folder when found through the `PATH`). With none, defaults apply. A missing `--config` file is fatal (exit code 2): falling back to another file or to the defaults could run unexpected commands.
-2. `loadConfiguration` runs `InitDefaultConfiguration`, `Load`, `RefineLogger`, `ApplyDefaults`, `Validate`. `ApplyDefaults` converts the listeners and adds the platform's default commands when none are configured; it never fails. `Validate` changes nothing and separates problems, which are logged as errors while the daemon still starts (listeners, delays, operation names, default command, external commands without command line), from fatal errors (command types). Fatal errors, unknown log level included, are reported together with exit code 2. Errors that stop the daemon use `logger.Criticalf`, which ignores the log level. An unreadable or invalid JSON file stops at `Load`.
+2. `loadConfiguration` runs `InitDefaultConfiguration`, `Load`, `RefineLogger`, `ApplyDefaults`, `Validate`. `ApplyDefaults` converts the listeners and adds the platform's default commands when none are configured; it never fails. `Validate` changes nothing and separates problems, which are logged as errors while the daemon still starts (listeners, delays, operation names, default command, external commands without command line), from fatal errors (command types, shell commands without command line). Fatal errors, unknown log level included, are reported together with exit code 2. Errors that stop the daemon use `logger.Criticalf`, which ignores the log level. An unreadable or invalid JSON file stops at `Load`.
 3. `main` creates a context cancelled by SIGINT or SIGTERM, and calls `Daemon.Run`, which runs each listener in its own goroutine.
 4. `Run` returns once the context is cancelled or `/quit` is called (exit code 0), or, if `ExitIfAnyPortIsAlreadyUsed` is set, when a listener fails (exit code 1). It first closes the UDP sockets and leaves 2 seconds to the ongoing HTTP requests. Commands still waiting for their delay are dropped; running ones are neither interrupted nor awaited.
 
@@ -62,15 +62,16 @@ Files are selected by Go's `_<goos>.go` filename suffix. Each platform must defi
 | `RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename` | System-wide configuration paths |
 | `readMachineId() (string, error)` | Raw identifier of the operating system: `/etc/machine-id`, `MachineGuid` (Windows registry), `IOPlatformUUID` (macOS). An error is not a problem, see [Discovery contract](#discovery-contract) |
 | `readOsName() (string, error)` | Name of the operating system, for display: `os-release` file, Windows registry, `sw_vers` (macOS). It is public: no patch level. An error is not a problem |
+| `shellCommand(string) (*exec.Cmd, error)` | Prepare a command line for the shell of the system, without running it: `/bin/sh -c`, or `cmd.exe /D /S /C` with a raw `CmdLine`, as `cmd.exe` does not understand Go's escaping |
 | `ExecuteCommand(CommandConfiguration) error` | Run a command according to its type. The result is only logged by `start` (`daemon.go`) |
 
 | | Default commands | Types supported |
 | --- | --- | --- |
-| Linux | `sleep` (`systemctl suspend`) | `external` |
-| macOS | `sleep` (`/usr/bin/pmset sleepnow`) | `external` |
-| Windows | `sleep` (default), `hibernate`, `shutdown` | `internal-dll`, `external` |
+| Linux | `sleep` (`systemctl suspend`) | `external`, `shell` |
+| macOS | `sleep` (`/usr/bin/pmset sleepnow`) | `external`, `shell` |
+| Windows | `sleep` (default), `hibernate`, `shutdown` | `internal-dll`, `external`, `shell` |
 
-Any other target fails to compile on exactly these five symbols.
+Any other target fails to compile on exactly these six symbols.
 
 ## Behaviour worth knowing
 
@@ -97,5 +98,5 @@ Any other target fails to compile on exactly these five symbols.
 - **`Origin` is declarative**: the companion and the Home Assistant integration are recognized by their `User-Agent`, so never base a permission on it. The address of the sender is only logged, not returned by `GET /`, which may be public.
 - `/wol/:mac` sends to the broadcast address of each local network, unless `BroadcastIP` is set.
 - `DelayBeforeCommands` applies to HTTP only, so the response can leave before the host sleeps; `AvoidDualUDPSending` applies to UDP only.
-- `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work. It returns stdout and stderr together, which are logged if the command fails.
+- `Execute` splits on whitespace with no shell: quotes, pipes and paths containing spaces do not work. This must not change for `external`, as existing commands may contain characters that are special for a shell: the `shell` type exists for that. Its command line only comes from the configuration: never insert anything from a request into it. `Execute` returns stdout and stderr together, which are logged if the command fails.
 - HTTP and HTTPS listen on all interfaces, have no authentication by default (`Auth` accepts a login and password, a key in the `Authorization: Bearer` header, or both), and use GET for actions, `/quit` included.

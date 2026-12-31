@@ -140,6 +140,7 @@ func TestValidateProblems(t *testing.T) {
 		{"duplicate with HTTPS", []string{"HTTPS"}, []CommandConfiguration{command("a", true), command("a", false)}, []string{"several times"}},
 		{"no command line", []string{"UDP"}, []CommandConfiguration{command("a", true), {Operation: "halt"}}, []string{"[halt] has no [Command]"}},
 		{"no command line needed", []string{"UDP"}, []CommandConfiguration{{Operation: "sleep", CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: true}}, nil},
+		{"shell", []string{"UDP"}, []CommandConfiguration{{Operation: "a", Command: "true && true", CommandType: COMMAND_TYPE_SHELL, IsDefault: true}}, nil},
 		{"duplicate without HTTP", []string{"UDP"}, []CommandConfiguration{command("a", true), command("a", false)}, nil},
 	}
 	for _, test := range tests {
@@ -211,7 +212,7 @@ func TestInvalidDelaysAreReported(t *testing.T) {
 
 func TestLoadConfigurationReturnsAllErrors(t *testing.T) {
 	fileName := filepath.Join(t.TempDir(), "sol.json")
-	content := `{"LogLevel":"LOUD","Commands":[{"Operation":"a","Type":"bad1","Default":true},{"Operation":"b","Type":"bad2"}]}`
+	content := `{"LogLevel":"LOUD","Commands":[{"Operation":"a","Type":"bad1","Default":true},{"Operation":"b","Type":"bad2"},{"Operation":"c","Type":"shell"},{"Operation":"d","Type":"shell","Command":" "}]}`
 	if err := os.WriteFile(fileName, []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func TestLoadConfigurationReturnsAllErrors(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error returned")
 	}
-	for _, want := range []string{"[LOUD]", "[bad1]", "[bad2]"} {
+	for _, want := range []string{"[LOUD]", "[bad1]", "[bad2]", "[c] has the type [shell] but no [Command]", "[d] has the type [shell] but no [Command]"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%s not found in %q", want, err)
 		}

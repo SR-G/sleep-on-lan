@@ -328,8 +328,15 @@ func (conf *Configuration) Validate() (problems []string, err error) {
 			// Each platform then uses its own fallback, whatever the name of the operation is
 			problems = append(problems, fmt.Sprintf("operation [%s] has no [Command], it will put the computer to sleep", command.Operation))
 		}
-		if command.CommandType != COMMAND_TYPE_EXTERNAL && command.CommandType != COMMAND_TYPE_INTERNAL_DLL {
-			errs = append(errs, fmt.Errorf("command [%s] has an improper type [%s] (only '%s' or '%s' are allowed)", command.Operation, command.CommandType, COMMAND_TYPE_INTERNAL_DLL, COMMAND_TYPE_EXTERNAL))
+		switch command.CommandType {
+		case COMMAND_TYPE_EXTERNAL, COMMAND_TYPE_INTERNAL_DLL:
+		case COMMAND_TYPE_SHELL:
+			// No fallback here, unlike external commands : it would put the computer to sleep by mistake
+			if strings.TrimSpace(command.Command) == "" {
+				errs = append(errs, fmt.Errorf("command [%s] has the type [%s] but no [Command]", command.Operation, command.CommandType))
+			}
+		default:
+			errs = append(errs, fmt.Errorf("command [%s] has an improper type [%s] (only '%s', '%s' or '%s' are allowed)", command.Operation, command.CommandType, COMMAND_TYPE_INTERNAL_DLL, COMMAND_TYPE_EXTERNAL, COMMAND_TYPE_SHELL))
 		}
 	}
 	if len(defaults) == 0 {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 )
 
 // Used when an external command is configured without any command line
@@ -22,10 +23,18 @@ func RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename {
 }
 
 func ExecuteCommand(command CommandConfiguration) error {
-	if command.CommandType != COMMAND_TYPE_EXTERNAL {
-		return fmt.Errorf("unknown command type [%s]", command.CommandType)
+	switch command.CommandType {
+	case COMMAND_TYPE_EXTERNAL:
+		return executeExternalCommand(command, fallbackCommandLinux)
+	case COMMAND_TYPE_SHELL:
+		return executeShellCommand(command)
 	}
-	return executeExternalCommand(command, fallbackCommandLinux)
+	return fmt.Errorf("unknown command type [%s]", command.CommandType)
+}
+
+// shellCommand never fails here : an error is only possible on windows
+func shellCommand(commandLine string) (*exec.Cmd, error) {
+	return exec.Command("/bin/sh", "-c", commandLine), nil
 }
 
 // readFirstFile returns the content of the first file that is readable and not empty. An error is only returned if there is none

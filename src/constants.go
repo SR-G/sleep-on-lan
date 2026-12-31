@@ -2,7 +2,8 @@ package main
 
 const (
 	COMMAND_TYPE_EXTERNAL     = "external"
-	COMMAND_TYPE_INTERNAL_DLL = "internal-dll"
+	COMMAND_TYPE_SHELL        = "shell"        // same as external, but interpreted by the shell of the system
+	COMMAND_TYPE_INTERNAL_DLL = "internal-dll" // windows only
 
 	DEFAULT_COMMAND_SLEEP     = "sleep"     // all platforms
 	DEFAULT_COMMAND_HIBERNATE = "hibernate" // windows only

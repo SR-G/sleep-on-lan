@@ -28,6 +28,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - The origin of the commands (`udp`, `http`, `companion` or `homeassistant`) is on the index page, for the last command and the pending ones. The logs also contain the IP address of the sender.
 - Delayed commands (`/sleep?delay=30m`), that can be dropped with `/cancel`.
 - `/noop` endpoint, which executes nothing, to check that a daemon is reachable and reacts.
+- New type of command, `shell`, interpreted by `/bin/sh` (Linux, macOS) or `cmd.exe` (Windows) : quotes, paths containing spaces, variables, `&&`, pipes and redirections then work ([#56](https://github.com/SR-G/sleep-on-lan/issues/56)). The behaviour of the `external` type does not change.
 - Commands may be flagged as `Sensitive` (sleep-on-lan-companion then asks for a confirmation), and described with a `Comment`.
 - The name of the operating system (`Arch Linux`, `Windows 11 Pro`, `macOS 15`...) is on the index page and in the discovery announcement.
 - The index page also displays the identifier, name and system of the host, the pending commands, and the last executed command with its status.
@@ -37,6 +38,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - HTTP endpoints work with or without a trailing slash (`/sleep` and `/sleep/`).
 - `/wol/<mac>` also accepts MAC addresses written with dashes (`aa-bb-cc-dd-ee-ff`).
 - More configuration mistakes are reported at startup : no default command or several ones, duplicated operations, operations named like a built-in route, invalid ports, invalid delays, unknown `HTTPOutput`, external commands without `Command` (which put the computer to sleep, whatever their name is).
+- Commands containing a `%` are correctly displayed in the startup logs.
 - `LogLevel` may be written in lower case.
 - `/state/ip/<ip>` answers as soon as the host replies to a ping, instead of after 2 seconds.
 - A command is never executed twice at the same time : while it is waiting or running, other requests for it are ignored (and the HTTP result is `false`).

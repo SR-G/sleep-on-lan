@@ -302,11 +302,13 @@ You may customize / override this behavior, or add new commands (that will then 
 
 Each command has these attributes :
 - "Operation" : the name of the operation (for the HTTP url). Has to be unique, and different from the built-in routes (`quit`, `state/local`, `state/local/online`) : otherwise an error is logged at startup, and the command is not available through HTTP (if several commands share the same name, only the first one is). A command named `cancel`, `noop` or `certificate` is available, but replaces the corresponding built-in route. An error is also logged if the name is empty, contains `:` or `*` (these are wildcards : other URLs may then execute the command), or starts or ends with `/`
-- "Type" : the type of the operation, either "external" (by default, for remote execution) or "internal-dll" (on windows, to trigger a sleep  through a DLL API call)
+- "Type" : the type of the operation, either "external" (by default, runs a program directly), "shell" (same, but through a shell : see below) or "internal-dll" (on windows, to trigger a sleep  through a DLL API call)
 - "Default" : true or false. Default command will be executed when UDP magic packets are received. If only one command is defined, it will automatically be the default one. With several commands, exactly one should be the default : otherwise an error is logged at startup, and UDP packets trigger the first default one (or nothing if there is none)
-- "Command" : for external commands, the exact command that has to be executed (see examples below). If it is empty, the operation puts the computer to sleep, whatever its name is : an error is then logged at startup. May have to contain full path on windows. Never put a password or a token in it : the whole command line is displayed on the index page (readable by anybody on the network without `Auth`) and written in the logs. Store it in a file only readable by the user running the daemon, and have the command be a script that reads this file. A script may leave a program running in the background, but should redirect its output (`my-program > /dev/null 2>&1 &`) : it is no longer read 2 seconds after the end of the script, which may stop this program
+- "Command" : for external and shell commands, the exact command that has to be executed (see examples below). If it is empty, a "shell" operation prevents the daemon from starting, and an "external" one puts the computer to sleep, whatever its name is : an error is then logged at startup. May have to contain full path on windows. Never put a password or a token in it : the whole command line is displayed on the index page (readable by anybody on the network without `Auth`) and written in the logs. Store it in a file only readable by the user running the daemon, and have the command be a script that reads this file. A script may leave a program running in the background, but should redirect its output (`my-program > /dev/null 2>&1 &`) : it is no longer read 2 seconds after the end of the script, which may stop this program
 - "Sensitive" : true or false (by default). Clients like sleep-on-lan-companion ask for a confirmation before triggering a sensitive command. This is only an information for them : the daemon itself never asks for anything, and a direct HTTP request or a UDP packet still executes the command immediately. On windows, the `shutdown` command defined by default is sensitive
 - "Comment" : an optional description of the command, displayed by clients like sleep-on-lan-companion
+
+An "external" command is only split on spaces : quotes, `&&`, `|`, `>`, variables and paths containing spaces do not work (`echo a && echo b` just displays `a && echo b`). Use the type "shell" for these. The command is then interpreted by `/bin/sh` on linux and macOS (not `bash`), and by `cmd.exe` on windows, with the rights of the user running the daemon. It needs version 2.0.0 : older versions refuse to start with a configuration containing it.
 
 "Sensitive" and "Comment" are available on the index page, and need version 2.0.0 : older versions refuse to start with a configuration containing them.
 
@@ -345,6 +347,28 @@ Example 3 : default operation will put the computer to sleep on linux and a seco
         "Operation" : "sleep",
         "Command" : "systemctl suspend",
         "Default" : true
+    }]
+</pre>
+
+Example 4 : several commands in a single operation, with a shell on linux. In JSON, each `"` inside the command has to be written `\"`, and each `\` has to be written `\\`.
+
+<pre>
+  "Commands" : [ 
+    {
+        "Operation" : "sleep",
+        "Type" : "shell",
+        "Command" : "echo \"Suspended on $(date)\" >> /var/log/sol-sleep.log; systemctl suspend"
+    }]
+</pre>
+
+Example 5 : program whose path contains spaces, on windows.
+
+<pre>
+  "Commands" : [ 
+    {
+        "Operation" : "backup",
+        "Type" : "shell",
+        "Command" : "\"C:\\Program Files\\My Backup\\backup.exe\" /quiet"
     }]
 </pre>
 

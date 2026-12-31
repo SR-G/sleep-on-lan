@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"os/exec"
+	"path/filepath"
 	"syscall"
 
 	winio "github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -38,8 +41,24 @@ func ExecuteCommand(command CommandConfiguration) error {
 		return fmt.Errorf("unknown operation [%s] for type [%s]", command.Operation, command.CommandType)
 	case COMMAND_TYPE_EXTERNAL:
 		return executeExternalCommand(command, fallbackCommandWindows)
+	case COMMAND_TYPE_SHELL:
+		return executeShellCommand(command)
 	}
 	return fmt.Errorf("unknown command type [%s]", command.CommandType)
+}
+
+// shellCommand uses the full path of cmd.exe, in order to not depend on the PATH of the service.
+// CmdLine is needed because cmd.exe does not understand the way go escapes quotes in the arguments
+func shellCommand(commandLine string) (*exec.Cmd, error) {
+	folder, err := windows.GetSystemDirectory()
+	if err != nil {
+		return nil, err
+	}
+	shell := filepath.Join(folder, "cmd.exe")
+	cmd := exec.Command(shell)
+	// /D : ignores the AutoRun commands of the registry, /S : only removes the first and the last quotes, thus the ones added here
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + shell + `" /D /S /C "` + commandLine + `"`}
+	return cmd, nil
 }
 
 func sleepDLLImplementation(state int) error {

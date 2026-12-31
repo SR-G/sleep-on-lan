@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -213,9 +212,9 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 	logger.Infof("Available commands are : ")
 	for _, command := range conf.Commands {
 		if command.Command == "" {
-			logger.Infof(" - operation [" + colorer.Green(command.Operation) + "], default [" + colorer.Green(strconv.FormatBool(command.IsDefault)) + "], type [" + colorer.Green(command.CommandType) + "]")
+			logger.Infof(" - operation [%s], default [%s], type [%s]", colorer.Green(command.Operation), colorer.Green(command.IsDefault), colorer.Green(command.CommandType))
 		} else {
-			logger.Infof(" - operation [" + colorer.Green(command.Operation) + "], command [" + colorer.Green(command.Command) + "], default [" + colorer.Green(strconv.FormatBool(command.IsDefault)) + "], type [" + colorer.Green(command.CommandType) + "]")
+			logger.Infof(" - operation [%s], command [%s], default [%s], type [%s]", colorer.Green(command.Operation), colorer.Green(command.Command), colorer.Green(command.IsDefault), colorer.Green(command.CommandType))
 		}
 	}
 

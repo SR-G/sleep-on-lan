@@ -25,10 +25,18 @@ func RegisterPossibleConfigurationFileNames() []PossibleConfigurationFilename {
 }
 
 func ExecuteCommand(command CommandConfiguration) error {
-	if command.CommandType != COMMAND_TYPE_EXTERNAL {
-		return fmt.Errorf("unknown command type [%s]", command.CommandType)
+	switch command.CommandType {
+	case COMMAND_TYPE_EXTERNAL:
+		return executeExternalCommand(command, sleepCommandDarwin)
+	case COMMAND_TYPE_SHELL:
+		return executeShellCommand(command)
 	}
-	return executeExternalCommand(command, sleepCommandDarwin)
+	return fmt.Errorf("unknown command type [%s]", command.CommandType)
+}
+
+// shellCommand never fails here : an error is only possible on windows
+func shellCommand(commandLine string) (*exec.Cmd, error) {
+	return exec.Command("/bin/sh", "-c", commandLine), nil
 }
 
 var platformUUID = regexp.MustCompile(`"IOPlatformUUID" = "([^"]+)"`)

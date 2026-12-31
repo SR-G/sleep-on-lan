@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -27,5 +28,17 @@ func TestReadFirstFile(t *testing.T) {
 		if got, err := readFirstFile(test.names...); got != test.want || (err != nil) != test.failed {
 			t.Errorf("%v: got [%s], error [%v]", test.names, got, err)
 		}
+	}
+}
+
+// The command is only prepared, never executed
+func TestShellCommand(t *testing.T) {
+	commandLine := `echo "a  b" && echo $HOME | cat`
+	cmd, err := shellCommand(commandLine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/bin/sh", "-c", commandLine}; cmd.Path != want[0] || !slices.Equal(cmd.Args, want) {
+		t.Errorf("got path [%s], arguments %q, want %q", cmd.Path, cmd.Args, want)
 	}
 }
