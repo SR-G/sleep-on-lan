@@ -324,6 +324,10 @@ func (conf *Configuration) Validate() (problems []string, err error) {
 		if command.IsDefault {
 			defaults = append(defaults, command.Operation)
 		}
+		if command.CommandType == COMMAND_TYPE_EXTERNAL && command.Command == "" {
+			// Each platform then uses its own fallback, whatever the name of the operation is
+			problems = append(problems, fmt.Sprintf("operation [%s] has no [Command], it will put the computer to sleep", command.Operation))
+		}
 		if command.CommandType != COMMAND_TYPE_EXTERNAL && command.CommandType != COMMAND_TYPE_INTERNAL_DLL {
 			errs = append(errs, fmt.Errorf("command [%s] has an improper type [%s] (only '%s' or '%s' are allowed)", command.Operation, command.CommandType, COMMAND_TYPE_INTERNAL_DLL, COMMAND_TYPE_EXTERNAL))
 		}

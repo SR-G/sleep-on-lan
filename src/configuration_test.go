@@ -123,7 +123,7 @@ func TestApplyDefaults(t *testing.T) {
 
 func TestValidateProblems(t *testing.T) {
 	command := func(operation string, isDefault bool) CommandConfiguration {
-		return CommandConfiguration{Operation: operation, IsDefault: isDefault}
+		return CommandConfiguration{Operation: operation, Command: "true", IsDefault: isDefault}
 	}
 	tests := []struct {
 		name      string
@@ -138,6 +138,8 @@ func TestValidateProblems(t *testing.T) {
 		{"no listener", nil, nil, []string{"no valid listener"}},
 		{"duplicate with HTTP", []string{"HTTP"}, []CommandConfiguration{command("a", true), command("a", false)}, []string{"several times"}},
 		{"duplicate with HTTPS", []string{"HTTPS"}, []CommandConfiguration{command("a", true), command("a", false)}, []string{"several times"}},
+		{"no command line", []string{"UDP"}, []CommandConfiguration{command("a", true), {Operation: "halt"}}, []string{"[halt] has no [Command]"}},
+		{"no command line needed", []string{"UDP"}, []CommandConfiguration{{Operation: "sleep", CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: true}}, nil},
 		{"duplicate without HTTP", []string{"UDP"}, []CommandConfiguration{command("a", true), command("a", false)}, nil},
 	}
 	for _, test := range tests {
