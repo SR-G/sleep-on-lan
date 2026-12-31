@@ -29,7 +29,7 @@ DEFAULT_CONFIGURATION=resources/configuration/default/sol-basic-configuration.js
 DEV_CONFIGURATION=resources/configuration/dev/sol-local-development-configuration-with-https.json
 DEV_TLS=resources/configuration/dev/sol-tls.pem
 
-.PHONY: get-version clean build conf run mod format test race lint version nm legacy-go install distribution help
+.PHONY: get-version clean build conf run mod doc format test race lint version nm legacy-go install distribution help
 
 .ONESHELL: # Applies to every targets in the file!
 
@@ -59,6 +59,10 @@ run: build ## [DEV] Run the binary with the DEV configuration (warning, /sleep r
 mod: ## [DEV] Update go modules
 	cd ${SOURCE_DIR}
 	go mod tidy
+
+generate: ## [DEV] Update the command line options in README.md
+	cd ${SOURCE_DIR}
+	go generate ./...
 
 format: ## [DEV] Format code
 	gofmt -w ${SOURCES}

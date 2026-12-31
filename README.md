@@ -279,14 +279,14 @@ Example 3 : default operation will put the computer to sleep on linux and a seco
   "Commands" : [ 
     {
         "Operation" : "halt",
-        "Command" : "pm-halt",
+        "Command" : "systemctl poweroff",
         "Default" : false,
         "Sensitive" : true,
         "Comment" : "Stops the computer, which has then to be started by hand"
     },
     {
         "Operation" : "sleep",
-        "Command" : "pm-sleep",
+        "Command" : "systemctl suspend",
         "Default" : true
     }]
 </pre>
@@ -531,8 +531,9 @@ sudo rm /Library/LaunchDaemons/sleep-on-lan.plist
 
 Just launch `sol help` (or `sol --help`) : 
 
-```
-sleep-on-lan 1.1.0-RELEASE
+<!-- weavehelp:start -->
+```shell
+sleep-on-lan
 Daemon allowing to send a linux, windows or macOS computer to sleep
 
 USAGE:
@@ -547,6 +548,17 @@ OPTIONS:
     -h, --help           Print help information
     -V, --version        Print version information
 ```
+<!-- weavehelp:end -->
+
+Summary of the options :
+
+<!-- weavedoc:start -->
+| Long | Short | Description |
+| --- | --- | --- |
+| `--config` | `-c` | Configuration file to use (optional, default is 'sol.json' next to the binary) |
+| `--verbose` | `-v` | Force DEBUG log level (will override what may be defined in JSON configuration) |
+| `<COMMAND>` | - | Optional command (generate-configuration : generate a default configuration JSON file) |
+<!-- weavedoc:end -->
 
 ### Generate a default configuration
 
@@ -662,6 +674,12 @@ make install
 
 ```bash
 make distribution
+```
+
+- Update the command line options in this file (between the `weavehelp` and `weavedoc` markers, never to be edited by hand), after a change in `src/command_line.go` :
+
+```bash
+make doc
 ```
 
 - Clean everything : 

@@ -18,6 +18,10 @@ func (CommandLineAction) EnumValues() []string {
 	return []string{string(COMMAND_GENERATE_CONFIGURATION)}
 }
 
+// Both update README.md, with the same settings as in parseCommandLine. No version, as it would have to be updated for each release
+//go:generate go run github.com/SR-G/argweave/cmd/weavehelp -type=CommandLineOptions -file=command_line.go -name=sleep-on-lan -description "Daemon allowing to send a linux, windows or macOS computer to sleep" -disable-print-config -no-config-flag -max-width=0 -edit=../README.md
+//go:generate go run github.com/SR-G/argweave/cmd/weavedoc -type=CommandLineOptions -file=command_line.go -fields=long,short,description -edit=../README.md
+
 // CommandLineOptions is filled by argweave from the command line
 type CommandLineOptions struct {
 	ConfigurationFileName string            `arg:"short=c,long=config,value_name=file,help=Configuration file to use (optional\\, default is 'sol.json' next to the binary)"`
