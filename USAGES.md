@@ -2,17 +2,18 @@
 
 Examples of how to put computers to sleep (and wake them up) from other devices and programs. The daemon has to be [installed](INSTALL.md) on each computer to put to sleep.
 
-- [Principle](#principle)
-- [Home automation](#home-automation)
-  - [Home Assistant](#home-assistant)
-  - [openHAB](#openhab)
-- [Desktop : sleep-on-lan-companion](#desktop--sleep-on-lan-companion)
-- [Other tools](#other-tools)
-  - [wakeonlan](#wakeonlan)
-  - [curl](#curl)
-  - [PowerShell](#powershell)
-  - [Scheduled sleep with cron](#scheduled-sleep-with-cron)
-  - [Without Sleep-On-LAN, for windows](#without-sleep-on-lan-for-windows)
+- [Usages](#usages)
+  - [Principle](#principle)
+  - [Home automation](#home-automation)
+    - [Home Assistant](#home-assistant)
+    - [openHAB](#openhab)
+  - [Desktop : sleep-on-lan-companion](#desktop--sleep-on-lan-companion)
+  - [Other tools](#other-tools)
+    - [wakeonlan](#wakeonlan)
+    - [curl](#curl)
+    - [PowerShell](#powershell)
+    - [Scheduled sleep with cron](#scheduled-sleep-with-cron)
+    - [Without Sleep-On-LAN, for windows](#without-sleep-on-lan-for-windows)
 
 ## Principle
 
@@ -34,7 +35,7 @@ A computer that is asleep can't answer to HTTP : to wake it up, send the regular
 
 ### Home Assistant
 
-A dedicated integration, [sleep-on-lan-homeassistant](https://github.com/SR-G/sleep-on-lan-homeassistant), displays the computers running Sleep-On-LAN in Home Assistant, wakes them up and triggers their commands. It needs version 2.0.0 of the daemon, with a HTTP listener.
+A dedicated integration, [sleep-on-lan-homeassistant](https://github.com/SR-G/sleep-on-lan-homeassistant), displays the computers running Sleep-On-LAN in Home Assistant, wakes them up and triggers their commands. It needs version 2.0.0 of the daemon, with a HTTP/HTTPS listener.
 
 With `"Discovery" : { "Active" : true }` in the configuration of the daemon, Home Assistant finds it automatically. Otherwise, add it with its IP address and its HTTP port. No MQTT broker is needed.
 
