@@ -9,6 +9,7 @@ PID=""
 cleanup() {
 	status=$?
 	if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; fi
+	if [ -f "$WORK/background.pids" ]; then xargs kill < "$WORK/background.pids" 2>/dev/null || true; fi
 	if [ "$status" -ne 0 ]; then echo "FAILED, daemon logs :"; cat "$WORK/run.log" 2>/dev/null || true; fi
 	rm -rf "$WORK"
 }
@@ -32,6 +33,15 @@ if [ "$(uname)" = "Darwin" ]; then
 	echo "OK : default macOS command"
 fi
 
+# Its background process keeps the output open, which must not prevent the command from being triggered again
+cat > "$WORK/background.sh" <<SCRIPT
+#!/bin/sh
+sleep 60 &
+echo \$! >> "$WORK/background.pids"
+SCRIPT
+chmod +x "$WORK/background.sh"
+triggered_again() { curl -sf 'http://127.0.0.1:8009/background?format=JSON' | grep -q '"Result": true'; }
+
 # Listeners have no port on purpose : default ones have to be used
 cat > "$WORK/sol.json" <<JSON
 {
@@ -39,7 +49,8 @@ cat > "$WORK/sol.json" <<JSON
   "ExitIfAnyPortIsAlreadyUsed": true,
   "Commands": [
     {"Operation": "from-udp", "Command": "/usr/bin/touch $WORK/udp", "Default": true, "Type": "external"},
-    {"Operation": "from-http", "Command": "/usr/bin/touch $WORK/http", "Default": false, "Type": "external"}
+    {"Operation": "from-http", "Command": "/usr/bin/touch $WORK/http", "Default": false, "Type": "external"},
+    {"Operation": "background", "Command": "$WORK/background.sh", "Default": false, "Type": "external"}
   ]
 }
 JSON
@@ -62,6 +73,10 @@ wait_for "UDP listener on default port" grep -F 'UDP packets on port [9]' "$WORK
 curl -sf http://127.0.0.1:8009/from-http > /dev/null
 wait_for "command executed through HTTP" test -f "$WORK/http"
 test ! -f "$WORK/udp"
+
+triggered_again
+wait_for "command leaving a background process" test -s "$WORK/background.pids"
+wait_for "same command triggered again" triggered_again
 
 curl -sf 'http://127.0.0.1:8009/?format=JSON' > "$WORK/index.json"
 python3 - "$WORK/index.json" <<'PY'

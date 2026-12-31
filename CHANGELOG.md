@@ -44,6 +44,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 
 - UDP packets that are too short to be magic packets no longer put the computer to sleep ([#52](https://github.com/SR-G/sleep-on-lan/pull/52)).
 - The reason why the daemon can't start, or stops on an error, is always written on stderr, even when `LogLevel` is `OFF`.
+- A command that leaves a process running in the background (a script starting another program, for example) is now considered as ended, and can be triggered again. Such a process should redirect its own output, which is no longer read 2 seconds after the end of the command.
 - When a command fails, its error output (stderr) is now in the logs, on Windows too.
 - `UDP` and `HTTP` listeners declared without a port now use the documented ones (9 and 8009) instead of a random one.
 - `/wol/<mac>` returns `false` when the packet could not be sent, instead of always `true`.

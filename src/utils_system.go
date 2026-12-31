@@ -1,11 +1,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"os/user"
 	"strings"
+	"time"
 )
+
+// Time left to read the output once a command has ended, as a process that it has left in the background may keep it open forever
+const OUTPUT_WAIT_DELAY = 2 * time.Second
 
 // Execute runs an external command, without any shell. The returned output contains both stdout and stderr
 func Execute(command string) (bool, string, error) {
@@ -20,7 +25,14 @@ func Execute(command string) (bool, string, error) {
 	head := parts[0]
 	parts = parts[1:]
 
-	out, err := exec.Command(head, parts...).CombinedOutput()
+	cmd := exec.Command(head, parts...)
+	cmd.WaitDelay = OUTPUT_WAIT_DELAY
+	out, err := cmd.CombinedOutput()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// Only returned if the command itself was successful
+		logger.Debugf("Command [%s] has ended, but has left a process running in the background", command)
+		err = nil
+	}
 	output := strings.TrimSpace(string(out))
 	if err != nil {
 		return false, output, err
