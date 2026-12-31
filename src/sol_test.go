@@ -87,6 +87,16 @@ func TestGenerateConfigurationFile(t *testing.T) {
 	}
 }
 
+func TestConfigurationFileWithByteOrderMark(t *testing.T) {
+	fileName := filepath.Join(t.TempDir(), "sol.json")
+	if err := os.WriteFile(fileName, []byte("\xef\xbb\xbf"+`{"BroadcastIP": "10.0.0.255"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if conf, err := loadConfiguration(fileName); err != nil || conf.BroadcastIP != "10.0.0.255" {
+		t.Errorf("got [%s], error [%v]", conf.BroadcastIP, err)
+	}
+}
+
 func TestUnreadableConfigurationFile(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read all files")

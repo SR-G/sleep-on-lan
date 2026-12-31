@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -166,7 +167,7 @@ func (conf *Configuration) Load(configurationFileName string) error {
 	if configurationFileName == "" {
 		return nil
 	}
-	file, err := os.Open(configurationFileName)
+	content, err := os.ReadFile(configurationFileName)
 	if errors.Is(err, fs.ErrNotExist) {
 		logger.Infof("No external configuration file found under [%s], will use default values", colorer.Red(configurationFileName))
 		return nil
@@ -174,9 +175,9 @@ func (conf *Configuration) Load(configurationFileName string) error {
 	if err != nil {
 		return err // contains the file name and the reason (missing rights, for example)
 	}
-	defer file.Close()
 	logger.Infof("Configuration file found under [%s], now reading content", colorer.Green(configurationFileName))
-	decoder := json.NewDecoder(file)
+	// Some Windows editors add an invisible UTF-8 mark (BOM) at the beginning, which is not allowed in JSON
+	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(content, []byte("\uFEFF"))))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(conf)
 }
