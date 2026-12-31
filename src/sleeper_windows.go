@@ -77,9 +77,6 @@ func shutdownDLLImplementation() error {
 		// DLL API : public static extern bool InitiateSystemShutdown(string lpMachineName, string lpMessage, int dwTimeout, bool bForceAppsClosed, bool bRebootAfterShutdown);
 		// ex. : uintptr(unsafe.Pointer(syscall.StringToUTF16Ptr("Done Title"))),
 
-		// var a [1]byte
-		// a[0] = byte(0)
-		// addrPtr := unsafe.Pointer(&a)
 		ret, _, lastErr := proc.Call(
 			uintptr(0), // lpMachineName
 			uintptr(0), // lpMessage

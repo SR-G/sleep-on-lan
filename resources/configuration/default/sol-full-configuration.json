@@ -33,5 +33,9 @@
     "AvoidDualUDPSending": {
         "Active": false,
         "Delay": "100ms"
+    },
+    "DelayBeforeCommands": {
+        "Active": true,
+        "Delay": "500ms"
     }
 }

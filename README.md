@@ -8,7 +8,7 @@ This project allows a windows, linux or macOS box to be put into sleep from any 
 
 It works with the exact same magic packet than for Wake-On-LAN, the only difference is that the MAC address has to be written in reverse order.
 
-Technically, you have to run a little daemon (the `sleep-on-lan` program on your computeri, server, NAS, ... that will listen the same Wake-On-LAN port and send the computer in sleep mode when the reversed MAC address received matches a local address. Additionnaly, it can also be triggered through a REST endpoint (with something like `curl`). Executed commands are fully customizable.
+Technically, you have to run a little daemon (the `sleep-on-lan` program) on your computer, server, NAS, ... that will listen the same Wake-On-LAN port and send the computer in sleep mode when the reversed MAC address received matches a local address. Additionnaly, it can also be triggered through a REST endpoint (with something like `curl`). Executed commands are fully customizable.
 
 Written in `go`, the code shoud run on linux, windows and macOS platforms (macOS support is experimental, see [Under macOS](#under-macos)).
 
@@ -54,6 +54,7 @@ http://127.0.0.1:8009/certificate                    // downloads the self-signe
 http://127.0.0.1:8009/quit                           // sleep-on-lan will be exited
 http://127.0.0.1:8009/wol/c4:d9:87:7a:78:35          // sends a wake-on-lan magic packet on the network to the provided mac address
 http://127.0.0.1:8009/state/local                    // will output the local state of that server, in order to remotely knows if the server is alive or not
+http://127.0.0.1:8009/state/local/online             // same thing, but only outputs the text "true"
 http://127.0.0.1:8009/state/ip/:ip                   // will output the local state of a remoter server for which IP is provided
 </pre>
 
@@ -135,7 +136,16 @@ Content of configuration is as follow (everything is optional / below is the who
           "Active": true,
           "Delay": "100ms"
   },
+  "DelayBeforeCommands" : {
+          "Active": true,
+          "Delay": "500ms"
+  },
   "LogLevel" : "INFO",
+  "HTTPOutput" : "XML",
+  "TLS" : {
+      "CertFile" : "",
+      "KeyFile" : ""
+  },
   "BroadcastIP" : "255.255.255.255",
   "Commands" : []
 }
@@ -211,9 +221,9 @@ Default output from REST command is `XML` but may be switched from a configurati
 
 **TLS** defines the certificate of the `HTTPS` listeners, see [HTTPS](#https). By default (or if empty), one is created, signed by the own authority of the daemon.
 
-**Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed. The addresses of docker, virtual machines and interfaces without link are not announced, unless there is no other one ; the announced ones are in the logs. The announcement, readable by everybody on the network, contains the identifier and name of the host, its type of system (`linux`, `windows` or `darwin`), the name of this system (`Arch Linux`, `Windows 11 Pro`...), the version of the daemon, and the kind of authentication (without any credential).
+**Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed. The addresses of docker, virtual machines and interfaces without link are not announced, unless there is no other one ; the announced ones are in the logs.
 
-- Everybody on the network can read what is announced : name and identifier of the host, system, version, HTTP port, and type of authentication (never the commands, nor the credentials).
+- Everybody on the network can read what is announced : identifier and name of the host, type of system (`linux`, `windows` or `darwin`), name of this system (`Arch Linux`, `Windows 11 Pro`...), version of the daemon, HTTP port, and type of authentication (never the commands, nor the credentials).
 - The announced port is always the HTTP one : a daemon with only an `HTTPS` listener is not announced. If there is also an `HTTPS` listener, and if it could be started, its port (`https`) is added, and the SHA-256 fingerprint of its self-signed authority (`certsha256`) if you don't use your own certificate.
 - UDP port `5353` has to be allowed by the firewall.
 - Only computers of the same local network see it : it usually does not go through routers, VLANs or VPNs.
@@ -221,7 +231,7 @@ Default output from REST command is `XML` but may be switched from a configurati
 
 **ExitIfAnyPortIsAlreadyUsed** if `true`, the daemon will stop if any port can't be started, whereas if `false` (which is the default), it will continue to start (you may be willing the daemon to be running even if one listener is not startable). When stopped for that reason, the exit code is `1` (whereas it is `0` after `/quit`, `Ctrl+C` or a `SIGTERM`).
 
-**AvoidDualUDPSending** to activate one internal mechanizm allowing a small delay before executing commands. This may allow dual UDP sent by some clients to be discarded, instead of being executed twice. False by default. Delay (if feature is enabled) is 100ms by default (can be overriden to something like "1s", ...)
+**AvoidDualUDPSending** to activate one internal mechanism allowing a small delay before executing commands. This may allow dual UDP sent by some clients to be discarded, instead of being executed twice. False by default. Delay (if feature is enabled) is 100ms by default (can be overriden to something like "1s", ...)
 
 <pre>
 {
@@ -233,7 +243,17 @@ Default output from REST command is `XML` but may be switched from a configurati
 }
 </pre>
 
-An invalid delay (including an empty or negative one) is replaced by the default one : an error is logged at startup but the daemon still starts. Use `0s` for no delay. This also applies to `DelayBeforeCommands`, whose default delay is 500ms.
+**DelayBeforeCommands** adds a small delay before executing the commands triggered through HTTP or HTTPS, so that the response can be sent before the computer sleeps. Contrary to `AvoidDualUDPSending`, it is active by default, with a delay of 500ms, and does not apply to UDP packets. It is also the minimum delay of the requests using `?delay=`. To disable it :
+
+<pre>
+{
+  "DelayBeforeCommands" : {
+          "Active": false
+  }
+}
+</pre>
+
+For both `AvoidDualUDPSending` and `DelayBeforeCommands`, an invalid delay (including an empty or negative one) is replaced by the default one : an error is logged at startup but the daemon still starts. Use `0s` for no delay.
 
 Even when `AvoidDualUDPSending` is not active, a command is never executed twice at the same time : while it is waiting for its delay or still running, any other request for the same command (through UDP or HTTP) is ignored (except if it is waiting for a requested `?delay=`, which is then replaced). Through HTTP, the result is then `false` instead of `true`.
 
@@ -610,7 +630,26 @@ Just launch either `sol generate-configuration` (console output) or `sol --confi
 
 ### Troubleshooting
 
-If Sleep-on-LAN cannot be triggered remotely, but the service is running and the ports are open, a firewall may be in the way. For example on Windows 10, add a rule to _Windows Defender_ to allow incoming TCP traffic on port `8009` for the REST example above (and `8443` for HTTPS).
+If Sleep-on-LAN cannot be triggered remotely, but the service is running and the ports are open, a firewall may be in the way. Incoming traffic has to be allowed on the ports of the `Listeners`, by default :
+
+| Port | Needed for |
+| --- | --- |
+| UDP `9` | Magic packets |
+| TCP `8009` | REST services (HTTP) |
+| TCP `8443` | REST services (HTTPS), if there is an `HTTPS` listener |
+| UDP `5353` | `Discovery`, if active |
+
+If needed, in that case, on Windows, add the corresponding rules to _Windows Defender_. On Linux, depending on the firewall in use (only keep the ports that you need) :
+
+```bash
+# ufw (Ubuntu, Debian...)
+sudo ufw allow 9/udp
+sudo ufw allow 8009/tcp
+
+# firewalld (Fedora, RHEL, openSUSE...)
+sudo firewall-cmd --permanent --add-port=9/udp --add-port=8009/tcp
+sudo firewall-cmd --reload
+```
 
 ### Logs
 
@@ -631,7 +670,7 @@ Another way to sleep a windows computer remotely :
 
 ### Home Assistant
 
-A dedicated integration, sleep-on-lan-homeassistant, displays the computers running Sleep-On-LAN in Home Assistant, wakes them up and triggers their commands. It needs version 2.0.0 of the daemon, with a HTTP listener.
+A dedicated integration, [sleep-on-lan-homeassistant](https://github.com/SR-G/sleep-on-lan-homeassistant), displays the computers running Sleep-On-LAN in Home Assistant, wakes them up and triggers their commands. It needs version 2.0.0 of the daemon, with a HTTP listener.
 
 With `"Discovery" : { "Active" : true }` in the configuration of the daemon, Home Assistant finds it automatically. Otherwise, add it with its IP address and its HTTP port. No MQTT broker is needed.
 
@@ -652,7 +691,7 @@ Switch  Network_SoL_Solaris   	"Sleep PC (solaris)"  <sleep>		(WoL, Status, Netw
 Switch  Network_SoL_Laptop   	"Sleep PC (laptop)"   <sleep>		(WoL, Status, Network)   { wol="192.168.8.255#35:78:7A:87:D9:C4" }
 </pre>
 
-## Developement
+## Development
 
 ### Regular operations
 

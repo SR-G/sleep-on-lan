@@ -485,15 +485,6 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		return d.renderResult(c, http.StatusOK, result)
 	})
 
-	/*
-		dumpRoute("state/mac/:mac")
-		e.GET("/state/ip/:ip", func(c *echo.Context) error {
-		mac := c.Param("mac")
-		ip := retrieveIpFromMac(mac)
-		result := pingIp(ip)
-		return c.XMLPretty(http.StatusOK, result, "  ")
-	*/
-
 	register(ROUTE_WOL, func(c *echo.Context) error {
 		mac := c.Param("mac")
 		logger.Infof("Now sending wol magic packet to MAC address [" + mac + "]")
