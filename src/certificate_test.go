@@ -64,7 +64,7 @@ func TestSelfSignedCertificateIsKept(t *testing.T) {
 	}
 	later := now.AddDate(selfSignedYears, 0, 1)
 	renewed, err := selfSignedCertificate(directory, testIdentity, later)
-	if err != nil || renewed.fingerprint == created.fingerprint || !later.Before(renewed.current.Leaf.NotAfter) {
+	if err != nil || renewed.fingerprint == created.fingerprint || !later.Before(renewed.authority.Leaf.NotAfter) {
 		t.Errorf("expired certificate not replaced : %+v, error %v", renewed, err)
 	}
 }
@@ -225,7 +225,7 @@ func TestHTTPSListener(t *testing.T) {
 		t.Errorf("got %d without the key", got)
 	}
 
-	// The stored certificate is enough to verify the daemon
+	// The stored authority is enough to verify the daemon
 	content, err := os.ReadFile(filepath.Join(conf.directory, selfSignedFileName))
 	if err != nil {
 		t.Fatal(err)
@@ -338,7 +338,7 @@ func TestCertificateAddresses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := parseSelfSigned(content)
+	source, err := parseSelfSigned(content, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,11 +358,11 @@ func TestSelfSignedCertificateIsRestrictedToTheHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := parseSelfSigned(content)
+	source, err := parseSelfSigned(content, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	authority := source.current.Leaf
+	authority := source.authority.Leaf
 	if !authority.IsCA || !authority.PermittedDNSDomainsCritical || !authority.MaxPathLenZero {
 		t.Errorf("not a restricted authority : %+v", authority)
 	}
@@ -381,7 +381,7 @@ func TestSelfSignedCertificateIsRestrictedToTheHost(t *testing.T) {
 		} else {
 			template.DNSNames = []string{test.name}
 		}
-		key := source.current.PrivateKey.(*ecdsa.PrivateKey)
+		key := source.authority.PrivateKey.(*ecdsa.PrivateKey)
 		der, err := x509.CreateCertificate(rand.Reader, template, authority, &key.PublicKey, key)
 		if err != nil {
 			t.Fatal(err)
@@ -393,6 +393,59 @@ func TestSelfSignedCertificateIsRestrictedToTheHost(t *testing.T) {
 		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: test.name}); (err == nil) != test.want {
 			t.Errorf("%s: got error %v, want accepted %t", test.name, err, test.want)
 		}
+	}
+}
+
+// Firefox refuses an authority as the certificate of a site
+func TestIssuedCertificate(t *testing.T) {
+	now := time.Now()
+	source, err := selfSignedCertificate("", testIdentity, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority, first := source.authority.Leaf, source.current
+	leaf := first.Leaf
+	if leaf.IsCA || leaf.KeyUsage&x509.KeyUsageCertSign != 0 || bytes.Equal(leaf.RawSubject, leaf.RawIssuer) || leaf.NotAfter.Sub(leaf.NotBefore) > 825*24*time.Hour {
+		t.Errorf("not the certificate of a site : %+v", leaf)
+	}
+	if len(first.Certificate) != 2 || !bytes.Equal(first.Certificate[1], authority.Raw) {
+		t.Error("authority not sent to the clients")
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(authority)
+	for _, test := range []struct {
+		days    int
+		renewed bool
+	}{
+		{0, false}, {issuedDays - issuedMarginDays - 1, false}, {issuedDays - issuedMarginDays + 1, true}, {3 * issuedDays, true},
+		{0, true},                                                        // the clock was wrong
+		{selfSignedYears*365 - 10, true}, {selfSignedYears * 365, false}, // not beyond the authority
+	} {
+		date, before := now.AddDate(0, 0, test.days), source.current
+		if err := source.renew(date); err != nil {
+			t.Fatal(err)
+		}
+		if (source.current != before) != test.renewed {
+			t.Errorf("after %d days: renewed %t, want %t", test.days, !test.renewed, test.renewed)
+		}
+		if _, err := source.current.Leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "host", CurrentTime: date}); err != nil {
+			t.Errorf("after %d days: %v", test.days, err)
+		}
+	}
+}
+
+func TestExpiringCertificateIsRenewedWhileRunning(t *testing.T) {
+	source, err := selfSignedCertificate("", testIdentity, time.Now().AddDate(-2, 0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := source.fingerprint
+	got, err := source.get(nil)
+	if err != nil || time.Now().After(got.Leaf.NotAfter) || source.fingerprint != fingerprint {
+		t.Errorf("got %+v, error %v", got, err)
+	}
+	if again, _ := source.get(nil); again != got {
+		t.Error("renewed at each connection")
 	}
 }
 
@@ -413,7 +466,7 @@ func TestCertificateDownload(t *testing.T) {
 				t.Fatalf("%s: got status %d, body %s", path, response.Code, response.Body)
 			}
 			if hash := sha256.Sum256(block.Bytes); hex.EncodeToString(hash[:]) != source.fingerprint {
-				t.Errorf("%s: not the certificate of the daemon", path)
+				t.Errorf("%s: not the authority of the daemon", path)
 			}
 			if strings.Contains(response.Body.String(), "PRIVATE KEY") {
 				t.Errorf("%s: key exposed", path)

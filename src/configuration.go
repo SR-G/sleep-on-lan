@@ -80,7 +80,7 @@ type DiscoveryConfiguration struct {
 	Active bool `json:"Active"`
 }
 
-// TLSConfiguration : a self-signed certificate is used if both files are empty
+// TLSConfiguration : the self-signed authority of the daemon is used if both files are empty
 type TLSConfiguration struct {
 	CertFile string `json:"CertFile"` // PEM format, with the intermediate certificates
 	KeyFile  string `json:"KeyFile"`

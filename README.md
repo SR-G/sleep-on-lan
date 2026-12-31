@@ -50,7 +50,7 @@ http://127.0.0.1:8009/sleep                          // remotely sleep this comp
 http://127.0.0.1:8009/sleep?delay=30m                // same thing, but in 30 minutes
 http://127.0.0.1:8009/cancel                         // drops the commands that are still waiting for their delay
 http://127.0.0.1:8009/noop                           // does nothing, to check that the daemon is reachable and reacts
-http://127.0.0.1:8009/certificate                    // downloads the self-signed certificate of the HTTPS listener, without authentication
+http://127.0.0.1:8009/certificate                    // downloads the self-signed authority of the HTTPS listener, without authentication
 http://127.0.0.1:8009/quit                           // sleep-on-lan will be exited
 http://127.0.0.1:8009/wol/c4:d9:87:7a:78:35          // sends a wake-on-lan magic packet on the network to the provided mac address
 http://127.0.0.1:8009/state/local                    // will output the local state of that server, in order to remotely knows if the server is alive or not
@@ -209,12 +209,12 @@ Default output from REST command is `XML` but may be switched from a configurati
 
 **BroadcastIP** defines the broadcast IP used by the /wol service. By default (or if empty), the packet is sent to the broadcast address of each local network.
 
-**TLS** defines the certificate of the `HTTPS` listeners, see [HTTPS](#https). By default (or if empty), a self-signed one is created.
+**TLS** defines the certificate of the `HTTPS` listeners, see [HTTPS](#https). By default (or if empty), one is created, signed by the own authority of the daemon.
 
 **Discovery** if `Active` is `true`, the daemon is announced on the local network through mDNS / DNS-SD, under the `_sleep-on-lan._tcp` service, which allows sleep-on-lan-companion to find it automatically. Not active by default. A HTTP listener is needed. The addresses of docker, virtual machines and interfaces without link are not announced, unless there is no other one ; the announced ones are in the logs. The announcement, readable by everybody on the network, contains the identifier and name of the host, its type of system (`linux`, `windows` or `darwin`), the name of this system (`Arch Linux`, `Windows 11 Pro`...), the version of the daemon, and the kind of authentication (without any credential).
 
 - Everybody on the network can read what is announced : name and identifier of the host, system, version, HTTP port, and type of authentication (never the commands, nor the credentials).
-- The announced port is always the HTTP one : a daemon with only an `HTTPS` listener is not announced. If there is also an `HTTPS` listener, and if it could be started, its port (`https`) is added, and the SHA-256 fingerprint of the certificate (`certsha256`) if it is self-signed.
+- The announced port is always the HTTP one : a daemon with only an `HTTPS` listener is not announced. If there is also an `HTTPS` listener, and if it could be started, its port (`https`) is added, and the SHA-256 fingerprint of its self-signed authority (`certsha256`) if you don't use your own certificate.
 - UDP port `5353` has to be allowed by the firewall.
 - Only computers of the same local network see it : it usually does not go through routers, VLANs or VPNs.
 - To check it under linux : `avahi-browse -rt _sleep-on-lan._tcp`
@@ -304,9 +304,12 @@ The HTTP listener remains available : remove it from `Listeners` to only accept 
 
 #### With a self-signed certificate (default)
 
-Nothing else is needed. At the first start, a certificate valid for 10 years is created in `sol-tls.pem`, in the folder of the configuration file (or of the binary if there is none). If this folder can't be written, a warning is logged and another certificate is created at each start.
+Nothing else is needed. The daemon has its own authority, which signs the certificate of the `HTTPS` listeners :
 
-As it is not signed by a known authority, browsers display a warning, and other clients have to ignore it or to be given the certificate :
+- **The authority** is the only thing that clients have to know. It is valid for 10 years, and created at the first start in `sol-tls.pem`, in the folder of the configuration file (or of the binary if there is none). If this folder can't be written, a warning is logged and another authority is created at each start.
+- **The certificate** is valid for one year, only kept in memory, and created again at each start or before it expires. Clients have nothing to do when it changes.
+
+As this authority is not a known one, browsers display a warning, and other clients have to ignore it or to be given the authority :
 
 ```
 curl -k https://<IP>:8443/noop
@@ -316,15 +319,15 @@ curl --cacert sol.crt https://<IP>:8443/noop
 
 - With `-k`, the traffic is encrypted but the identity of the host is not verified.
 - **Never copy `sol-tls.pem` itself**, neither to clients nor to another host : it also contains the private key, that `/certificate` never returns.
-- The certificate is valid for `<hostname>`, `<hostname>.local`, `sol-<id>.local`, `localhost`, and the IP addresses that the host had on the local network when it was created (without the ones of docker or virtual machines). They are in the logs at that time.
-- If an IP address changes, the certificate remains the same : use the name of the host, or create a new certificate, to be installed again on the clients.
-- Its SHA-256 fingerprint is in the logs at each start.
-- To create a new one, delete `sol-tls.pem` and restart the daemon.
+- The authority and the certificate are valid for `<hostname>`, `<hostname>.local`, `sol-<id>.local`, `localhost`, and the IP addresses that the host had on the local network when the authority was created (without the ones of docker or virtual machines). They are in the logs at that time.
+- If an IP address changes, they remain valid for the previous ones only : use the name of the host, or create a new authority, to be installed again on the clients.
+- The SHA-256 fingerprint of the authority is in the logs at each start.
+- To create a new authority, delete `sol-tls.pem` and restart the daemon.
 - On windows, `sol-tls.pem` has the rights of its folder : check that other users can't read it.
 
-#### Install the self-signed certificate on a client
+#### Install the authority on a client
 
-`/certificate` returns the certificate in PEM format, over HTTP or HTTPS and without authentication (or a `404` if there is no self-signed certificate). For example :
+`/certificate` returns the authority in PEM format, over HTTP or HTTPS and without authentication (or a `404` if you use your own certificate). The certificate signed by it is not included, as it must not be installed : clients receive it at each connection. For example :
 
 ```bash
 # Download. Without any HTTP listener : curl -k -o sol.crt https://<IP>:8443/certificate
@@ -342,11 +345,11 @@ sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keyc
 certutil -addstore Root sol.crt
 ```
 
-- **Compare the fingerprint before installing the certificate** : somebody controlling the network could replace the download by another certificate. The fingerprint announced by `Discovery` is not a proof either, as it comes from the same network.
-- A program should download the certificate only once, keep it, and then refuse any other one for this host, rather than downloading it again.
-- This certificate is an authority, as many systems refuse to install anything else, but it is restricted to the names and addresses of this host : even with its private key, it can't be used to impersonate other sites.
+- **Compare the fingerprint before installing the authority** : somebody controlling the network could replace the download by another one. The fingerprint announced by `Discovery` is not a proof either, as it comes from the same network.
+- A program should download the authority only once, keep it, and then refuse any other one for this host, rather than downloading it again. It must not remember the fingerprint of the certificate itself, which changes at each start.
+- The authority is restricted to the names and addresses of this host : even with its private key, it can't be used to impersonate other sites.
 - Restart the browser completely after the installation (`chrome://restart` or `brave://restart`) : it may only read the certificates of the system when it starts.
-- Some programs, like Firefox, may use their own list of certificates.
+- Some programs, like Firefox, may use their own list of authorities. If Firefox still displays a warning, import `sol.crt` in its settings : `Privacy & Security`, `View Certificates...`, `Authorities`, then trust it to identify websites.
 
 #### With your own certificate (Let's Encrypt...)
 
@@ -359,7 +362,7 @@ certutil -addstore Root sol.crt
 }
 </pre>
 
-Both files are in PEM format, and have to be readable by the user running the daemon (by default, only `root` can read the ones of certbot). Relative paths start from the folder of the configuration file. Renewed files are used automatically, without any restart. If they can't be read at startup, an error is logged and HTTPS is not available : the self-signed certificate is never used instead.
+Both files are in PEM format, and have to be readable by the user running the daemon (by default, only `root` can read the ones of certbot). Relative paths start from the folder of the configuration file. Renewed files are used automatically, without any restart. If they can't be read at startup, an error is logged and HTTPS is not available : the self-signed authority is never used instead.
 
 The daemon does not request certificates by itself : use a tool like [certbot](https://certbot.eff.org/), [acme.sh](https://github.com/acmesh-official/acme.sh) or [lego](https://github.com/go-acme/lego). Let's Encrypt needs a domain name that you own, and does not issue certificates for local addresses (`192.168.x.x`, `.local`). With its `DNS-01` validation, the host does not have to be reachable from the Internet, which is strongly advised for this program. For a local network without any domain, [mkcert](https://github.com/FiloSottile/mkcert) creates certificates accepted by the computers on which its authority is installed.
 

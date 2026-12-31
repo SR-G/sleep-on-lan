@@ -18,7 +18,7 @@ HTTP GET ----> listener_http.go -- /<operation> ------------> Trigger ---------+
 | `configuration.go` | JSON model, defaults, validation |
 | `listener_udp.go` | UDP loop, MAC extraction and matching |
 | `listener_http.go` | Echo routes, XML/JSON output, ping, WoL sending |
-| `certificate.go` | Certificate of the HTTPS listeners: self-signed one, or files of the user |
+| `certificate.go` | Certificate of the HTTPS listeners: signed by the own authority of the daemon, or files of the user |
 | `origin.go` | What triggered a command: UDP, HTTP, the companion or Home Assistant |
 | `discovery.go` | Identity of the host, mDNS announcement of the HTTP listener |
 | `os_name.go` | Parsing of the operating system names, without any platform code |
@@ -42,7 +42,7 @@ Off by default. `listenHTTP` starts `announce` once its port is open (only the f
 
 Only interfaces that have a link, and are either `standard` or the main one, are announced (`announcedInterfaces`): clients, above all on the same computer, would otherwise use the address of a docker bridge. If there is none, all interfaces are announced. Each one is announced with its own addresses, at most one by type because `zeroconf` drops the first one when there are several (`announcedAddresses`).
 
-The service is `_sleep-on-lan._tcp.local`. TXT records, on which clients rely: `txtvers=1`, `id`, `name`, `os`, `version`, `auth` (`none`, `basic`, `key` or `basic,key`), and `osname` if known. With an HTTPS listener whose port is really open (the announcement waits until each one is open or has failed, and uses the first one open): `https` (its port) and, only if the certificate is self-signed, `certsha256` (SHA-256 of the DER certificate, in hexadecimal). The announced port remains the HTTP one, and HTTPS alone is not announced. `os` is the Go name (`linux`, `windows`, `darwin`), to be used by programs; `osname` (`Arch Linux`, `Windows 11 Pro`, `macOS 15`) is only for display and also in `GET /`. They are public: never add commands or credentials.
+The service is `_sleep-on-lan._tcp.local`. TXT records, on which clients rely: `txtvers=1`, `id`, `name`, `os`, `version`, `auth` (`none`, `basic`, `key` or `basic,key`), and `osname` if known. With an HTTPS listener whose port is really open (the announcement waits until each one is open or has failed, and uses the first one open): `https` (its port) and, only without files of the user, `certsha256` (SHA-256 of the DER authority, in hexadecimal). The announced port remains the HTTP one, and HTTPS alone is not announced. `os` is the Go name (`linux`, `windows`, `darwin`), to be used by programs; `osname` (`Arch Linux`, `Windows 11 Pro`, `macOS 15`) is only for display and also in `GET /`. They are public: never add commands or credentials.
 
 `id` is also in `GET /`. It is the first available of:
 
@@ -77,8 +77,10 @@ Any other target fails to compile on exactly these five symbols.
 - **Ports:** a listener with a missing or invalid port (outside 1 to 65535) uses `DEFAULT_PORT_UDP` (9), `DEFAULT_PORT_HTTP` (8009) or `DEFAULT_PORT_HTTPS` (8443).
 - **HTTPS serves the same routes as HTTP.** Its certificate is loaded in `Run` before any listener starts, as the announcement describes it. If it can't be loaded, only the HTTPS listener fails, like for a port already used.
 - **`sol-tls.pem` is never overwritten while it is valid or unreadable**, only once expired: clients may have pinned its fingerprint. It is the only file written by the running daemon, in `conf.directory`. Tests leave this field empty (nothing is written) or use a temporary folder.
-- **`/certificate` is the only route without authentication**, as clients need the certificate before sending their credentials safely. It only returns the self-signed certificate, never the key. A configured command named `certificate` replaces it, and is not public.
-- **The self-signed certificate contains the LAN addresses found when it was created**, and is not replaced if they change. It is an authority, because some systems (`trust anchor` on Arch Linux) do not make other certificates available to all programs. As clients install it, its critical name constraints must always limit it to the names and addresses of the host.
+- **`/certificate` is the only route without authentication**, as clients need the certificate before sending their credentials safely. It only returns the authority, never the key, nor the issued certificate, which clients receive at each connection and must not install. A configured command named `certificate` replaces it, and is not public.
+- **`sol-tls.pem` only contains the authority. The certificate of the listeners is signed by it, and kept in memory:** another one, with its own key, at each start and 30 days before it expires (`renew`, called at each TLS connection). The authority can't be used directly, as Firefox refuses an authority as the certificate of a site. The issued one is valid for one year, as macOS refuses more than 825 days.
+- **Both are sent during the TLS handshake**, as sleep-on-lan-companion and sleep-on-lan-homeassistant recognize a host by the fingerprint of its authority. They only accept an authority that is self-signed, with a path length of 0 and critical name constraints (names and addresses): keep these properties.
+- **The authority contains the LAN addresses found when it was created**, and is not replaced if they change. As clients install it, its critical name constraints must always limit it to the names and addresses of the host.
 - **The user's certificate files are checked at each TLS connection** and read again if their modification time has changed. The previous certificate is kept on error.
 - **Trailing slashes are ignored:** `/sleep/` is the same as `/sleep`.
 - **`/wol/:mac` only reports the sending:** `successful: true` means that the packet left, not that the host woke up. An invalid MAC or a send error gives `false`, still with status 200.

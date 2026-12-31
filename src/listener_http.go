@@ -441,7 +441,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 		register(ROUTE_CERTIFICATE, func(c *echo.Context) error {
 			content := d.certificate.publicPEM()
 			if content == nil {
-				return c.String(http.StatusNotFound, "No self-signed certificate on this host")
+				return c.String(http.StatusNotFound, "No self-signed authority on this host")
 			}
 			c.Response().Header().Set(echo.HeaderContentDisposition, `attachment; filename="sol-`+d.identity.Id+`.crt"`)
 			return c.Blob(http.StatusOK, "application/x-x509-ca-cert", content)

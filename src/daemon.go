@@ -106,7 +106,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		// Before all listeners, as the certificate is described in the announcement made by the HTTP one
 		d.certificate, d.certificateErr = loadCertificate(d.conf, d.identity)
 		if d.certificate != nil && d.certificate.fingerprint != "" {
-			logger.Infof("HTTPS uses a self-signed certificate, its SHA-256 fingerprint is [%s]", colorer.Green(d.certificate.fingerprint))
+			logger.Infof("HTTPS uses a self-signed authority, its SHA-256 fingerprint is [%s]", colorer.Green(d.certificate.fingerprint))
 		}
 	}
 

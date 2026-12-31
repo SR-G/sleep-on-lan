@@ -162,7 +162,7 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 		return argweave.OS_EXIT_OPTIONS_IN_ERROR
 	}
 
-	// Where the self-signed certificate is stored
+	// Where the self-signed authority is stored
 	conf.directory, _ = filepath.Abs(filepath.Dir(cmp.Or(fullConfigurationFileName, os.Args[0])))
 
 	conf.logSettings()

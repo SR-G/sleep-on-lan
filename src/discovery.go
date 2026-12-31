@@ -41,7 +41,7 @@ type Identity struct {
 	OsName   string // for display only ("Arch Linux", "Windows 11 Pro"...), empty if unknown
 }
 
-// localName is the name announced with mDNS, for which the self-signed certificate is also valid
+// localName is the name announced with mDNS, for which the self-signed authority is also valid
 func (i Identity) localName() string { return "sol-" + i.Id + ".local" }
 
 // newIdentity uses the configured identifier if there is a valid one, the identifier of the operating system otherwise,

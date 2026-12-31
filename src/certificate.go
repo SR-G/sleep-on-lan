@@ -25,15 +25,20 @@ import (
 )
 
 const (
-	// Both the key and the certificate, so that they always match
+	// Both the key and the certificate of the authority, so that they always match
 	selfSignedFileName = "sol-tls.pem"
-	// Long, as clients may remember the fingerprint
+	// Long, as clients install the authority, or remember its fingerprint
 	selfSignedYears = 10
+	// Of the certificates signed by the authority, which are never installed. Some systems refuse the ones valid for too long (825 days on macOS)
+	issuedDays = 365
+	// Left when an issued certificate is replaced
+	issuedMarginDays = 30
 )
 
 // certificateSource provides the certificate of the HTTPS listeners
 type certificateSource struct {
-	fingerprint string // SHA-256 of a self-signed certificate, empty if the certificate comes from the user
+	fingerprint string           // SHA-256 of the authority, empty if the certificate comes from the user
+	authority   *tls.Certificate // self-signed, only used to sign the certificate of the listeners. nil if the certificate comes from the user
 
 	certFile, keyFile string // empty if self-signed
 
@@ -42,7 +47,7 @@ type certificateSource struct {
 	modified [2]time.Time // of certFile and keyFile, when they were last read
 }
 
-// loadCertificate reads the configured files, or else the self-signed certificate, which is created if needed
+// loadCertificate reads the configured files, or else uses the self-signed authority, which is created if needed
 func loadCertificate(conf Configuration, identity Identity) (*certificateSource, error) {
 	if !conf.TLS.isComplete() {
 		return nil, errors.New("[CertFile] and [KeyFile] have to be both defined, or both empty")
@@ -91,10 +96,66 @@ func (s *certificateSource) get(*tls.ClientHelloInfo) (*tls.Certificate, error) 
 			logger.Warningf("TLS certificate can't be read again, the previous one is still used : %s", colorer.Yellow(err.Error()))
 		}
 	}
+	if s.authority != nil {
+		if err := s.renew(time.Now()); err != nil {
+			logger.Warningf("TLS certificate can't be renewed, the previous one is still used : %s", colorer.Yellow(err.Error()))
+		}
+	}
 	return s.current, nil
 }
 
-// selfSignedCertificate reads the certificate stored in directory, or creates it if it is missing or expired.
+// renew signs another certificate if there is none, if it expires soon, or if the clock has been changed
+func (s *certificateSource) renew(now time.Time) error {
+	if s.current != nil {
+		leaf := s.current.Leaf
+		// Can't be extended beyond the authority, which is only replaced at startup
+		lasting := now.AddDate(0, 0, issuedMarginDays).Before(leaf.NotAfter) || !leaf.NotAfter.Before(s.authority.Leaf.NotAfter)
+		if lasting && !now.Before(leaf.NotBefore) {
+			return nil
+		}
+	}
+	certificate, err := issueCertificate(s.authority, now)
+	if err == nil {
+		s.current = certificate
+	}
+	return err
+}
+
+// issueCertificate creates the certificate of the listeners, with its own key, for all the names and addresses of the authority.
+// The authority is not used directly, as Firefox refuses any authority as the certificate of a site
+func issueCertificate(authority *tls.Certificate, now time.Time) (*tls.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	notAfter := now.AddDate(0, 0, issuedDays)
+	if notAfter.After(authority.Leaf.NotAfter) {
+		notAfter = authority.Leaf.NotAfter
+	}
+	template := &x509.Certificate{
+		// Has to be different from the name of the authority, otherwise it would look self-signed
+		Subject:               pkix.Name{CommonName: authority.Leaf.Subject.CommonName + " server"},
+		NotBefore:             now.AddDate(0, 0, -1), // clocks may differ
+		NotAfter:              notAfter,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              authority.Leaf.DNSNames,
+		IPAddresses:           authority.Leaf.IPAddresses,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, authority.Leaf, &key.PublicKey, authority.PrivateKey)
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, err
+	}
+	// The authority is sent too : clients rely on it to recognize this host
+	return &tls.Certificate{Certificate: [][]byte{der, authority.Certificate[0]}, PrivateKey: key, Leaf: leaf}, nil
+}
+
+// selfSignedCertificate reads the authority stored in directory, or creates it if it is missing or expired.
 // It is only kept in memory if it can't be written (or if there is no directory)
 func selfSignedCertificate(directory string, identity Identity, now time.Time) (*certificateSource, error) {
 	fileName := filepath.Join(directory, selfSignedFileName)
@@ -102,14 +163,14 @@ func selfSignedCertificate(directory string, identity Identity, now time.Time) (
 		content, err := os.ReadFile(fileName)
 		if err == nil {
 			// Never replaced if invalid : it may not be ours, and clients may know the fingerprint
-			source, err := parseSelfSigned(content)
+			source, err := parseSelfSigned(content, now)
 			if err != nil {
-				return nil, fmt.Errorf("invalid file [%s] (delete it to create a new certificate) : %w", fileName, err)
+				return nil, fmt.Errorf("invalid file [%s] (delete it to create a new authority) : %w", fileName, err)
 			}
-			if now.Before(source.current.Leaf.NotAfter) {
+			if now.Before(source.authority.Leaf.NotAfter) {
 				return source, nil
 			}
-			logger.Warningf("Self-signed certificate [%s] has expired, a new one is created", colorer.Yellow(fileName))
+			logger.Warningf("Self-signed authority [%s] has expired, a new one is created", colorer.Yellow(fileName))
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
@@ -117,7 +178,7 @@ func selfSignedCertificate(directory string, identity Identity, now time.Time) (
 
 	addresses := certificateAddresses(LocalAddresses())
 	if len(addresses) == 0 {
-		logger.Warningf("No local network address found, the self-signed certificate is only valid for the names of this host. Delete it and restart the daemon once connected, if needed")
+		logger.Warningf("No local network address found, the self-signed authority is only valid for the names of this host. Delete it and restart the daemon once connected, if needed")
 	}
 	content, err := createSelfSigned(identity, addresses, now)
 	if err != nil {
@@ -128,13 +189,13 @@ func selfSignedCertificate(directory string, identity Identity, now time.Time) (
 		err = writePrivateFile(fileName, content)
 	}
 	if err != nil {
-		logger.Warningf("Self-signed certificate can't be stored, another one will be created at the next start : %s", colorer.Yellow(err.Error()))
+		logger.Warningf("Self-signed authority can't be stored, another one will be created at the next start : %s", colorer.Yellow(err.Error()))
 	} else {
-		logger.Infof("Self-signed certificate created under [%s]", colorer.Green(fileName))
+		logger.Infof("Self-signed authority created under [%s]", colorer.Green(fileName))
 	}
-	source, err := parseSelfSigned(content)
+	source, err := parseSelfSigned(content, now)
 	if err == nil {
-		logger.Infof("Self-signed certificate is valid for the names [%s] and the addresses [%s]", colorer.Green(strings.Join(source.current.Leaf.DNSNames, ", ")), colorer.Green(source.current.Leaf.IPAddresses))
+		logger.Infof("Self-signed authority is valid for the names [%s] and the addresses [%s]", colorer.Green(strings.Join(source.current.Leaf.DNSNames, ", ")), colorer.Green(source.current.Leaf.IPAddresses))
 	}
 	return source, err
 }
@@ -152,25 +213,30 @@ func certificateAddresses(addresses []LocalAddress) []netip.Addr {
 	return result
 }
 
-// publicPEM returns the self-signed certificate without its key, or nil if the certificate comes from the user
+// publicPEM returns the authority without its key, or nil if the certificate comes from the user.
+// This is all that clients need : the issued certificate is received at each connection, and changes at each start
 func (s *certificateSource) publicPEM() []byte {
 	if s == nil || s.fingerprint == "" {
 		return nil
 	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.current.Certificate[0]})
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.authority.Certificate[0]})
 }
 
-func parseSelfSigned(content []byte) (*certificateSource, error) {
-	certificate, err := tls.X509KeyPair(content, content)
+// parseSelfSigned reads the authority, and signs a first certificate with it
+func parseSelfSigned(content []byte, now time.Time) (*certificateSource, error) {
+	authority, err := tls.X509KeyPair(content, content)
 	if err != nil {
 		return nil, err
 	}
-	hash := sha256.Sum256(certificate.Certificate[0])
-	return &certificateSource{current: &certificate, fingerprint: hex.EncodeToString(hash[:])}, nil
+	if !authority.Leaf.IsCA {
+		return nil, errors.New("not an authority")
+	}
+	hash := sha256.Sum256(authority.Certificate[0])
+	source := &certificateSource{authority: &authority, fingerprint: hex.EncodeToString(hash[:])}
+	return source, source.renew(now)
 }
 
-// createSelfSigned returns a new key and its certificate, in PEM format.
-// It is an authority, as many systems only install these ones, but restricted to the names and addresses of this host :
+// createSelfSigned returns a new authority, with its key, in PEM format. It is restricted to the names and addresses of this host :
 // if its key is stolen, it can't be used for other sites.
 // The given addresses are frozen in the certificate, which is not replaced if they change : clients would have to install it again
 func createSelfSigned(identity Identity, addresses []netip.Addr, now time.Time) ([]byte, error) {
