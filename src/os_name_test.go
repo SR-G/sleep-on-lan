@@ -11,8 +11,9 @@ func TestParseOsRelease(t *testing.T) {
 		"NAME=\"Arch Linux\"\nPRETTY_NAME=\"Arch Linux\"\nID=arch\nBUILD_ID=rolling\n":                "Arch Linux",
 		"PRETTY_NAME=\"Ubuntu 24.04.2 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID_LIKE=debian\n": "Ubuntu 24.04",
 		"# comment\n\nNAME=Fedora\r\nVERSION_ID=41":                                                   "Fedora 41",
-		"PRETTY_NAME='Something'\n":                                                                   "Something",
-		"":                                                                                            "",
+
+		"PRETTY_NAME='Something'\n": "Something",
+		"":                          "",
 	} {
 		if got := parseOsRelease(content); got != want {
 			t.Errorf("%q: got %q, want %q", content, got, want)
