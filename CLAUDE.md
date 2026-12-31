@@ -8,7 +8,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing behaviour: it covers the
 
 - `src/`: the whole program, one flat `package main`. The Go module root is `src/`, not the repository root.
 - `resources/configuration/`: sample JSON files. `default/sol-basic-configuration.json` ships in the Windows and macOS archives as `sol.json`; the `dev/*.HS-*` files are deliberately invalid.
-- `resources/script/<goos>/`: Windows service scripts (NSSM) and the macOS launchd file. Everything in these folders ships in the archives.
+- `resources/script/<goos>/`: Windows service files (`nssm/` scripts, `winsw/` configuration) and the macOS launchd file. Everything in these folders ships in the archives.
 - `.github/`: CI, CodeQL and release workflows, and the scripts they run (smoke test, release notes). `verify.yml` holds the Linux and macOS checks shared by CI and release.
 - `bin/`, `distribution/`: build output, git-ignored.
 
@@ -35,7 +35,7 @@ Unit tests (`go test .`) must never reach platform code: give `NewDaemon` a fake
 - No new global state: configuration and runtime state belong to `Daemon`. Listeners return errors, only `main` chooses the exit code.
 - Log with `logger.Infof` and friends, wrapping values in `colorer.Green/Red/Yellow`. Existing calls concatenate strings; prefer format verbs in new code, since a `%` in a concatenated value corrupts the line.
 - JSON decoding uses `DisallowUnknownFields`. Adding a configuration field is safe; renaming or removing one stops existing users' daemons at startup.
-- Document user-visible changes in `README.md` and in the current section of `CHANGELOG.md`, in the same commit.
+- Document user-visible changes in `README.md` (features, configuration), `INSTALL.md` (installation by system) or `USAGES.md` (examples with other programs), and in the current section of `CHANGELOG.md`, in the same commit.
 
 ## Build and release traps
 

@@ -1,0 +1,14 @@
+<!-- Configuration of WinSW (https://github.com/winsw/winsw), to be kept next to WinSW itself, renamed to sol-service.exe. %BASE% is their folder, sol.exe being in the parent one -->
+<service>
+  <id>SleepOnLan</id>
+  <name>Sleep-On-LAN</name>
+  <description>Puts this computer to sleep when requested from the network</description>
+  <executable>%BASE%\..\sol.exe</executable>
+  <!-- Not after /quit, which is not a failure -->
+  <onfailure action="restart" delay="10 sec"/>
+  <!-- sol-service.out.log and sol-service.err.log (the one with the logs of sol), 10 MB at most each, 2 previous files kept -->
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>2</keepFiles>
+  </log>
+</service>

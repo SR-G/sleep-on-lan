@@ -11,26 +11,12 @@
       - [Install the authority on a client](#install-the-authority-on-a-client)
       - [With your own certificate (Let's Encrypt...)](#with-your-own-certificate-lets-encrypt)
   - [Installation](#installation)
-    - [Under windows](#under-windows)
-      - [Under old windows versions](#under-old-windows-versions)
-      - [With the Task Scheduler (no extra tool)](#with-the-task-scheduler-no-extra-tool)
-      - [With NSSM](#with-nssm)
-    - [Under Linux](#under-linux)
-      - [Port \& rights on processes](#port--rights-on-processes)
-      - [Daemonization](#daemonization)
-    - [Under macOS](#under-macos)
-      - [Download or build](#download-or-build)
-      - [Start automatically](#start-automatically)
-      - [Troubleshooting](#troubleshooting)
   - [Miscellaneous](#miscellaneous)
     - [Available commands](#available-commands)
     - [Generate a default configuration](#generate-a-default-configuration)
-    - [Troubleshooting](#troubleshooting-1)
+    - [Troubleshooting](#troubleshooting)
     - [Logs](#logs)
-    - [Standalone sleep on lan under windows](#standalone-sleep-on-lan-under-windows)
     - [Other similar projects](#other-similar-projects)
-    - [Home Assistant](#home-assistant)
-    - [OpenHab v2 configuration](#openhab-v2-configuration)
   - [Development](#development)
     - [Regular operations](#regular-operations)
     - [Release procedure](#release-procedure)
@@ -47,24 +33,15 @@ It works with the exact same magic packet than for Wake-On-LAN, the only differe
 
 Technically, you have to run a little daemon (the `sleep-on-lan` program) on your computer, server, NAS, ... that will listen the same Wake-On-LAN port and send the computer in sleep mode when the reversed MAC address received matches a local address. Additionnaly, it can also be triggered through a REST endpoint (with something like `curl`). Executed commands are fully customizable.
 
-Written in `go`, the code shoud run on linux, windows and macOS platforms (macOS support is experimental, see [Under macOS](#under-macos)).
+Written in `go`, the code shoud run on linux, windows and macOS platforms (macOS support is experimental, see [Under macOS](INSTALL.md#under-macos)).
 
 ## Usage
 
+This chapter describes what the daemon accepts. For examples with other programs, see **[USAGES.md](USAGES.md)** : [Home Assistant](USAGES.md#home-assistant), [openHAB](USAGES.md#openhab), [sleep-on-lan-companion](USAGES.md#desktop--sleep-on-lan-companion), [curl and other tools](USAGES.md#other-tools).
+
 Grab the latest release or snapshot : https://github.com/SR-G/sleep-on-lan/releases/
 
-Releases starting with 2.0.0 provide one file per platform (instead of a single ZIP for all of them) :
-
-| System | Files |
-| --- | --- |
-| Linux | `sol-linux-amd64`, `sol-linux-386`, `sol-linux-arm64`, `sol-linux-arm` (binaries) |
-| Windows 10/11, Windows Server 2016 or later | `sol-windows-amd64.zip`, `sol-windows-386.zip` |
-| Windows 7, 8, 8.1, Windows Server 2008 R2, 2012, 2012 R2 (experimental, see [Under old windows versions](#under-old-windows-versions)) | `sol-windows7-amd64.zip` (64-bit), `sol-windows7-386.zip` (32-bit) |
-| macOS (experimental, see [Under macOS](#under-macos)) | `sol-darwin-arm64.tar.gz` (Apple Silicon), `sol-darwin-amd64.tar.gz` (Intel) |
-
-Under linux, rename the downloaded file to `sol`, the name used in this documentation, and make it executable with `chmod +x sol`.
-
-The windows and macOS archives contain the binary (`sol.exe` or `sol`), a default configuration (`sol.json`) and the files needed to start it automatically (see [Installation](#installation)).
+There is one file per platform : see [Installation](#installation).
 
 No configuration file is needed to start. To customize one, use the [configuration examples](resources/configuration/default/) or [generate it](#generate-a-default-configuration).
 
@@ -72,11 +49,7 @@ No configuration file is needed to start. To customize one, use the [configurati
 
 Just send a regular wake-on-lan command but with a reversed MAC address. Thus, the same wake-on-lan tools may be used for both wake and sleep operations (python wake-on-lan script, OpenHab WoL plugin, Android applications, and so on).
 
-Provided you are using a wake-on-lan script like this one : [wake-on-lan python script](https://github.com/jpoliv/wakeonlan) (available as a debian package for example), you may use :
-
-<pre>wakeonlan c4:d9:87:7a:78:35 192.168.255.255 // regular mac address, will wake an asleep computer
-wakeonlan 35:78:7a:87:d9:c4 192.168.255.255 // reversed mac address, will trigger the UDP listener of the sleep-on-lan process and will thus remotely sleep the computer
-</pre>
+See [wakeonlan](USAGES.md#wakeonlan) for an example.
 
 ### Sleep through REST service
 
@@ -127,7 +100,7 @@ Each local IP address is described on the index page (and in the logs at startup
 - `udp` : a network packet
 - `http` : a REST request
 - `companion` : a REST request sent by sleep-on-lan-companion (recognized by its `User-Agent` header, `sleep-on-lan-companion` : this is only an information, which any client can imitate)
-- `homeassistant` : a REST request sent by the [Home Assistant integration](#home-assistant) (recognized in the same way, with `sleep-on-lan-homeassistant`)
+- `homeassistant` : a REST request sent by the [Home Assistant integration](USAGES.md#home-assistant) (recognized in the same way, with `sleep-on-lan-homeassistant`)
 
 The logs also contain the IP address of the sender, including for the triggers that were ignored.
 
@@ -137,7 +110,7 @@ The logs also contain the IP address of the sender, including for the triggers t
 
 - `online` : the host answered
 - `offline` : the ping was sent, but the host did not answer
-- `unknown` : the ping could not be sent (missing rights, host name not resolved, no network route...) or was interrupted because the daemon is stopping, the reason is in the logs. See [Port & rights on processes](#port--rights-on-processes) for the needed rights
+- `unknown` : the ping could not be sent (missing rights, host name not resolved, no network route...) or was interrupted because the daemon is stopping, the reason is in the logs. See [Port & rights on processes](INSTALL.md#port--rights-on-processes) for the needed rights
 
 ![Example of HTTP endpoint](sleep-on-lan-http.png)
 
@@ -449,164 +422,12 @@ The daemon does not request certificates by itself : use a tool like [certbot](h
 
 ## Installation
 
-### Under windows
+**[INSTALL.md](INSTALL.md)** describes which file to download, and how to start the daemon automatically :
 
-The Sleep-On-Lan process may be run manually or, for convenience, started automatically in the background, either with the built-in Task Scheduler or as a service through NSSM.
-
-#### Under old windows versions
-
-`go`, the language used by this project, no longer supports the versions older than Windows 10 and Windows Server 2016. For them, use the `sol-windows7-*` archives : same program, same features, but built with [go-legacy-win7](https://github.com/thongtech/go-legacy-win7), an unofficial version of `go`. On Windows 10 or later, prefer the regular archives.
-
-This is experimental, as it has not been tested on these systems yet : please report in the [issues](https://github.com/SR-G/sleep-on-lan/issues) whether it works for you, with your exact version of Windows.
-
-On Windows 7 and Windows Server 2008 R2, the PowerShell commands of the next section do not exist : use [NSSM](#with-nssm) instead.
-
-Alternatively, you can still use older versions (like 1.1.1) on Windows 7. It will still be compatible with [sleep-on-lan-companion](http://github.com/SR-G/sleep-on-lan-companion) (but with a few less features, like no HTTPS, etc.) and not with the [home-assistant integration](http://github.com/SR-G/sleep-on-lan-homeassistant) (which require mDNS discovery added with 2.0.0).
-
-#### With the Task Scheduler (no extra tool)
-
-1. Extract `sol-windows-amd64.zip` and move the files where you want to keep them, e.g. `C:\Tools\SleepOnLan`.
-2. Run `sol.exe` once by hand, allow it through the Windows firewall when prompted, then close it.
-3. Open PowerShell as administrator (type `powershell` in the Start menu, then press `Ctrl+Shift+Enter`).
-4. Run (adjust the path):
-
-<pre>$exe = 'C:\Tools\SleepOnLan\sol.exe'
-$action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory (Split-Path $exe)
-$trigger = New-ScheduledTaskTrigger -AtStartup
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
-    -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
-    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName 'SleepOnLan' -Action $action -Trigger $trigger `
-    -Settings $settings -User 'SYSTEM' -RunLevel Highest
-Start-ScheduledTask -TaskName 'SleepOnLan'
-</pre>
-
-Removal :
-
-<pre>Unregister-ScheduledTask -TaskName 'SleepOnLan' -Confirm:$false
-</pre>
-
-#### With NSSM
-
-The Sleep-On-Lan process may also be installed as a service with [NSSM](https://nssm.cc/) (the Non-Sucking Service Manager). To be executed as admin (Right click on the .cmd file that you created > Execute as administrator).
-
-Usage :
-
-<pre>nssm install &lt;service name&gt; &lt;full path to binary&gt;
-</pre>
-
-Installation example :
-
-<pre>c:\Tools\nssm\2.24\win64\nssm.exe install SleepOnLan c:\Tools\Sleep-On-Lan\sol.exe
-</pre>
-
-Removal example : 
-
-<pre>c:\Tools\nssm\2.24\win64\nssm.exe remove SleepOnLan confirm
-</pre>
-
-Configure logs of the service in an external file (adjust the paths as needed) : 
-
-<pre>C:\Tools\nssm\2.24\win64\nssm.exe set SleepOnLan AppStdout "C:\Tools\SleepOnLan\sleeponlan-windows.log"
-C:\Tools\nssm\2.24\win64\nssm.exe set SleepOnLan AppStderr "C:\Tools\SleepOnLan\sleeponlan-windows.log"
-</pre>
-
-The daemon releases its console a few moments after its start, so that no `conhost.exe` process remains. NSSM can then no longer stop it with Ctrl+C : stopping the service may take a few seconds, and ends the process abruptly.
-
-These commands are also available as [scripts](resources/script/windows/) (`.bat` files, included in the archive, paths have to be adjusted).
-
-Reference : [nssm](https://nssm.cc/usage)
-
-### Under Linux
-
-#### Port & rights on processes
-
-The Sleep-On-Lan process must use (usually) port 9 (see configuration section if you need another port or if you need to listen to several UDP ports).
-
-Thus the process has either to be ran as `root`, either has to have the authorization to start on ports &lt; 1024.
-
-The following example allows the process to run on ports &lt; 1024 on recent Linux kernels (for example on ubuntu) :
-
-<pre>sudo setcap 'cap_net_bind_service=+ep' /path/to/sol_binary
-nohup /path/to/sol_binary &gt; /var/log/sleep-on-lan.log 2&gt;&1 &
-</pre>
-
-So to summarize : if you are facing the error inside logs `listen udp :9: bind: permission denied`, you either need to run the program as root, either to apply the proper setcap permission.
-
-On Linux, the `/state/ip/:ip` endpoint also needs the right to send pings, otherwise it always returns `unknown`. When not running as `root`, grant both permissions at once (each `setcap` call replaces the previous one) :
-
-<pre>sudo setcap 'cap_net_bind_service,cap_net_raw=+ep' /path/to/sol_binary
-</pre>
-
-#### Daemonization
-
-You may of course daemonize the process or launch it through an external monitor : 
-- [monit](http://mmonit.com/monit/) 
-- [supervisor](http://supervisord.org/introduction.html)
-- [systemctl](https://www.freedesktop.org/software/systemd/man/systemctl.html)
-  1. Create the file `/etc/systemd/system/sleep-on-lan.service` with the following content (adjust the path accordingly to your installation)
-      ```
-      [Unit]
-      Description=Sleep-On-LAN daemon
-
-      [Service]
-      User=root
-      WorkingDirectory=/home/applications/sleep-on-lan
-      ExecStart=/home/applications/sleep-on-lan/sol
-      Restart=always
-
-      [Install]
-      WantedBy=multi-user.target
-      ```
-  2. Refresh configuration, activate service at runtime and start it : 
-      ```bash
-      systemctl daemon-reload
-      systemctl enable sleep-on-lan.service
-      systemctl start sleep-on-lan.service
-      ```
-  3. Logs are then found in a regular way inside `journalctl` (`journalctl -xe`, ...)
-
-### Under macOS
-
-macOS support is **experimental** : please report on [issue #78](https://github.com/SR-G/sleep-on-lan/issues/78) whether it works for you.
-
-#### Download or build
-
-Download the archive matching your Mac (see [Usage](#usage)) and extract it, or build the binary. With [go](https://go.dev/dl/) installed (go 1.26 requires macOS 12 or later, go 1.27 requires macOS 13 or later), from a clone of this repository :
-
-```bash
-cd src
-go build -o sol .
-```
-
-To build from another system, add `GOOS=darwin` and either `GOARCH=arm64` (Apple Silicon) or `GOARCH=amd64` (Intel) before `go build`. A binary downloaded from the internet may be blocked by macOS until you run `xattr -d com.apple.quarantine sol`.
-
-#### Start automatically
-
-Install it as a daemon with the provided [launchd file](resources/script/darwin/sleep-on-lan.plist), from the extracted folder (if you built the binary, copy the launchd file next to it first) :
-
-```bash
-sudo mkdir -p /usr/local/bin
-sudo install -m 755 sol /usr/local/bin/sol
-sudo install -o root -g wheel -m 644 sleep-on-lan.plist /Library/LaunchDaemons/sleep-on-lan.plist
-sudo launchctl bootstrap system /Library/LaunchDaemons/sleep-on-lan.plist
-```
-
-An optional configuration may be stored under `/etc/sol.json`, for example the provided one (`sudo install -m 644 sol.json /etc/sol.json`, before the `launchctl` command). Logs are written in `/var/log/sleep-on-lan.log`.
-
-Use a daemon (`/Library/LaunchDaemons`) and not an agent (`LaunchAgents`) : since macOS 15, agents need an extra "Local Network" permission to receive the magic packets.
-
-Removal :
-
-```bash
-sudo launchctl bootout system/sleep-on-lan
-sudo rm /Library/LaunchDaemons/sleep-on-lan.plist
-```
-
-#### Troubleshooting
-
-- The MAC address to reverse is the one displayed in the logs at start. On Wi-Fi, it may change if "Private Wi-Fi Address" is enabled for the network.
-- If the macOS firewall is enabled, incoming connections have to be allowed for `sol`.
+- [Windows](INSTALL.md#under-windows) : [Task Scheduler](INSTALL.md#with-the-task-scheduler-no-extra-tool), [WinSW](INSTALL.md#with-winsw) or [NSSM](INSTALL.md#with-nssm), and [old versions](INSTALL.md#under-old-windows-versions)
+- [Linux](INSTALL.md#under-linux) : rights, systemd
+- [macOS](INSTALL.md#under-macos) (experimental) : launchd
+- [Firewall](INSTALL.md#firewall) : ports to open
 
 ## Miscellaneous
 
@@ -693,26 +514,7 @@ Just launch either `sol generate-configuration` (console output) or `sol --confi
 
 ### Troubleshooting
 
-If Sleep-on-LAN cannot be triggered remotely, but the service is running and the ports are open, a firewall may be in the way. Incoming traffic has to be allowed on the ports of the `Listeners`, by default :
-
-| Port | Needed for |
-| --- | --- |
-| UDP `9` | Magic packets |
-| TCP `8009` | REST services (HTTP) |
-| TCP `8443` | REST services (HTTPS), if there is an `HTTPS` listener |
-| UDP `5353` | `Discovery`, if active |
-
-If needed, in that case, on Windows, add the corresponding rules to _Windows Defender_. On Linux, depending on the firewall in use (only keep the ports that you need) :
-
-```bash
-# ufw (Ubuntu, Debian...)
-sudo ufw allow 9/udp
-sudo ufw allow 8009/tcp
-
-# firewalld (Fedora, RHEL, openSUSE...)
-sudo firewall-cmd --permanent --add-port=9/udp --add-port=8009/tcp
-sudo firewall-cmd --reload
-```
+If Sleep-on-LAN cannot be triggered remotely, but the service is running and the ports are open, a firewall may be in the way : see [Firewall](INSTALL.md#firewall).
 
 ### Logs
 
@@ -720,39 +522,9 @@ Expected logs when starting the process should be :
 
 ![Example of start logs](sleep-on-lan-start-logs.png)
 
-### Standalone sleep on lan under windows
-
-Another way to sleep a windows computer remotely :
-
-<pre>net rpc SHUTDOWN -f -I xxx.xxx.xxx.xxx -U uname%psswd
-</pre>
-
 ### Other similar projects
 
 - [Sleep On Lan](https://github.com/philipnrmn/sleeponlan) (pure java implementation, magic anti-packet starts with 6 * 0x00 instead of 6 * 0xFF)
-
-### Home Assistant
-
-A dedicated integration, [sleep-on-lan-homeassistant](https://github.com/SR-G/sleep-on-lan-homeassistant), displays the computers running Sleep-On-LAN in Home Assistant, wakes them up and triggers their commands. It needs version 2.0.0 of the daemon, with a HTTP listener.
-
-With `"Discovery" : { "Active" : true }` in the configuration of the daemon, Home Assistant finds it automatically. Otherwise, add it with its IP address and its HTTP port. No MQTT broker is needed.
-
-### OpenHab v2 configuration
-
-Example of configuration under OpenHab (2.x).
-
-![OpenHab](sleep-on-lan-openhab.png)
-
-This is a very standard configuration : MAC addresses have just to be reversed.
-
-<pre>
-Switch  Network_WoL_Solaris   	"Wake PC (solaris)"   <wake>		(WoL, Status, Network)   { wol="192.168.8.255#14:da:e9:01:98:19" }
-Switch  Network_WoL_Jupiter   	"Wake PC (jupiter)"   <wake>		(WoL, Status, Network)   { wol="192.168.8.255#bc:5f:f4:2b:df:26" }
-Switch  Network_WoL_Laptop   	"Wake PC (laptop)"    <wake>		(WoL, Status, Network)   { wol="192.168.8.255#C4:D9:87:7A:78:35" }
-
-Switch  Network_SoL_Solaris   	"Sleep PC (solaris)"  <sleep>		(WoL, Status, Network)   { wol="192.168.8.255#19:98:01:e9:da:14" }
-Switch  Network_SoL_Laptop   	"Sleep PC (laptop)"   <sleep>		(WoL, Status, Network)   { wol="192.168.8.255#35:78:7A:87:D9:C4" }
-</pre>
 
 ## Development
 
@@ -781,7 +553,7 @@ make distribution
 - Update the command line options in this file (between the `weavehelp` and `weavedoc` markers, never to be edited by hand), after a change in `src/command_line.go` :
 
 ```bash
-make doc
+make generate
 ```
 
 - Clean everything : 

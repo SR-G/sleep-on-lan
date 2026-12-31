@@ -29,7 +29,7 @@ DEFAULT_CONFIGURATION=resources/configuration/default/sol-basic-configuration.js
 DEV_CONFIGURATION=resources/configuration/dev/sol-local-development-configuration-with-https.json
 DEV_TLS=resources/configuration/dev/sol-tls.pem
 
-.PHONY: get-version clean build conf run mod doc format test race lint version nm legacy-go install distribution help
+.PHONY: get-version clean build conf run mod generate format test race lint version nm legacy-go install distribution help
 
 .ONESHELL: # Applies to every targets in the file!
 
@@ -130,7 +130,7 @@ distribution: install ## [RELEASE] Create the release files in distribution/ (bi
 			continue
 		fi
 		mkdir -p ${BUILD_DIR}/archives/$$name
-		cp ${BUILD_DIR}/$$platform/* resources/script/$${os%7}/* ${BUILD_DIR}/archives/$$name/
+		cp -r ${BUILD_DIR}/$$platform/* resources/script/$${os%7}/* ${BUILD_DIR}/archives/$$name/
 		cp ${DEFAULT_CONFIGURATION} ${BUILD_DIR}/archives/$$name/${BINARY}.json
 		case $$os in
 			windows*) (cd ${BUILD_DIR}/archives && zip -q -r -9 -X ${DISTRIBUTION_DIR}/$$name.zip $$name) ;;

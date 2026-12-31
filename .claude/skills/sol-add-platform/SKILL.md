@@ -9,7 +9,7 @@ description: Add or change support for an operating system in Sleep-On-LAN, in p
 2. Leave the listeners and the other platforms' files alone.
 3. Vet and build every platform and architecture, then follow `sol-verify`.
 4. Makefile: add `<goos>_<goarch>` to `PLATFORMS`, and a new system to the loop in `lint`. Every system except Linux is released as an archive and needs a `resources/script/<goos>/` folder with at least one file.
-5. README: supported systems, configuration paths, default command, installation as a service. Also update the program description in `sol.go` and the comments in `constants.go`.
+5. README: configuration paths, default command. INSTALL.md: supported systems, installation as a service. Also update the program description in `sol.go` and the comments in `constants.go`.
 
 # macOS (darwin)
 
@@ -33,7 +33,7 @@ Implemented in `sleeper_darwin.go`, based on draft PR #54 by Wael Nasreddine (ka
 
 Consequence: `resources/script/darwin/sleep-on-lan.plist` is a LaunchDaemon for `/Library/LaunchDaemons`, not a LaunchAgent. Its root rights also cover `/state/ip/:ip`, which uses privileged ping.
 
-Mentioned in the README from general knowledge, still to be confirmed on a Mac:
+Mentioned in INSTALL.md from general knowledge, still to be confirmed on a Mac:
 
 - "Private Wi-Fi Address" changes the MAC the network sees; the address printed at startup is the one to reverse.
 - A downloaded, un-notarised binary is quarantined by Gatekeeper (`xattr -d com.apple.quarantine sol`).

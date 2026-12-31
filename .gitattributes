@@ -1,0 +1,2 @@
+# cmd.exe may misread scripts without Windows line endings
+*.bat text eol=crlf

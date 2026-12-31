@@ -33,9 +33,9 @@ jobs:
 
       - name: Check generated documentation
         run: |
-          make doc
+          make generate
           if ! git diff --exit-code README.md; then
-            echo "::error::README.md does not match src/command_line.go : run 'make doc' and commit the result"
+            echo "::error::README.md does not match src/command_line.go : run 'make generate' and commit the result"
             exit 1
           fi
 

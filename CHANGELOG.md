@@ -8,7 +8,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 
 ### Project Structure
 
-- Regarding release, there is now one download per platform, instead of a single ZIP for all of them. Linux downloads are bare binaries, to be renamed to `sol` : see [Usage](https://github.com/SR-G/sleep-on-lan#usage).
+- Regarding release, there is now one download per platform, instead of a single ZIP for all of them. Linux downloads are bare binaries, to be renamed to `sol` : see [Download](https://github.com/SR-G/sleep-on-lan/blob/master/INSTALL.md#download).
 - Previous existing `sol.json` files remain valid.
 - The `sol-windows-*` downloads now need Windows 10/11 / Windows Server 2016 or later, due to the upgrade of the `go` toolchain. For older versions, use the `sol-windows7-*` ones (see below).
 - When the daemon can't start (configuration errors, or port already used with `ExitIfAnyPortIsAlreadyUsed`), the exit code is no longer `0`.
@@ -43,7 +43,10 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - `/state/ip/<ip>` answers as soon as the host replies to a ping, instead of after 2 seconds.
 - A command is never executed twice at the same time : while it is waiting or running, other requests for it are ignored (and the HTTP result is `false`).
 - Documentation to start the program with the Windows Task Scheduler, without any extra tool.
-- On Windows, the daemon no longer keeps a `conhost.exe` process when started by a service (NSSM) or by a task of the `SYSTEM` user, which saves memory ([#51](https://github.com/SR-G/sleep-on-lan/issues/51)). Stopping the service with NSSM may then take a few seconds, and ends the process abruptly, as it no longer receives Ctrl+C. Nothing changes when it is started by hand.
+- Configuration file (`winsw/sol-service.xml`, in the Windows archives) and documentation to run the program as a service with [WinSW](https://github.com/winsw/winsw), as an alternative to NSSM.
+- In the Windows archives, the NSSM scripts are now in a `nssm` folder, and no longer contain any path to adjust. The installation script also starts the service, and avoids the start failure of NSSM 2.24 on Windows 10 or later ([#8](https://github.com/SR-G/sleep-on-lan/issues/8)).
+- The documentation is now split : [installation](https://github.com/SR-G/sleep-on-lan/blob/master/INSTALL.md) on each system, and [usages](https://github.com/SR-G/sleep-on-lan/blob/master/USAGES.md) with other programs (Home Assistant, openHAB, curl...). It also explains how to solve the services that do not start with NSSM 2.24 on Windows 10 or later ([#8](https://github.com/SR-G/sleep-on-lan/issues/8)).
+- On Windows, the daemon no longer keeps a `conhost.exe` process when started by a service (NSSM) or by a task of the `SYSTEM` user, which saves memory ([#51](https://github.com/SR-G/sleep-on-lan/issues/51)). Stopping the service then ends the process abruptly (after a few seconds with NSSM), as it no longer receives Ctrl+C. Nothing changes when it is started by hand.
 
 ### Fixed
 

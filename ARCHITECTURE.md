@@ -76,7 +76,7 @@ Any other target fails to compile on exactly these seven symbols.
 
 ## Behaviour worth knowing
 
-- **On Windows, the console is released in session 0** (services, `SYSTEM` tasks), once no other process uses it: NSSM only leaves it after having started the daemon, and a shell opened through SSH must keep it. The binary remains a console program, as a GUI one (`-H=windowsgui`) would display nothing in a terminal. Without console, the daemon can't receive the Ctrl+C sent by NSSM to stop it: it is killed, so the announcement is not withdrawn and ongoing requests are cut.
+- **On Windows, the console is released in session 0** (services, `SYSTEM` tasks), once no other process uses it: NSSM only leaves it after having started the daemon, and a shell opened through SSH must keep it. The binary remains a console program, as a GUI one (`-H=windowsgui`) would display nothing in a terminal. Without console, the daemon can't receive the Ctrl+C sent by NSSM or WinSW to stop it: it is killed, so the announcement is not withdrawn and ongoing requests are cut.
 - **Ports:** a listener with a missing or invalid port (outside 1 to 65535) uses `DEFAULT_PORT_UDP` (9), `DEFAULT_PORT_HTTP` (8009) or `DEFAULT_PORT_HTTPS` (8443).
 - **HTTPS serves the same routes as HTTP.** Its certificate is loaded in `Run` before any listener starts, as the announcement describes it. If it can't be loaded, only the HTTPS listener fails, like for a port already used.
 - **`sol-tls.pem` is never overwritten while it is valid or unreadable**, only once expired: clients may have pinned its fingerprint. It is the only file written by the running daemon, in `conf.directory`. Tests leave this field empty (nothing is written) or use a temporary folder.
