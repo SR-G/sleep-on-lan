@@ -642,7 +642,7 @@ make run
 - Commit everything & create new tag
 
 ```bash
-VERSION="2.0.0-RELEASE"
+VERSION="2.0.0-SNAPSHOT"
 git switch master
 git pull --ff-only origin master
 git tag -a v${VERSION} -m "Release v${VERSION}"

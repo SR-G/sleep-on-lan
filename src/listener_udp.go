@@ -55,6 +55,8 @@ func (d *Daemon) serveUDP(ctx context.Context, conn *net.UDPConn, isLocal func(n
 		if isLocal(extractedMacAddress) {
 			logger.Infof("(reversed) received MAC address matches a local address")
 			d.TriggerDefault(ctx, Origin{Source: SOURCE_UDP, Address: remote.String()})
+		} else {
+			logger.Infof("Extracted mac [%s] does not match any local address, packet ignored", colorer.Yellow(extractedMacAddress.String()))
 		}
 	}
 }
