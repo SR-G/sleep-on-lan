@@ -42,5 +42,5 @@ Mentioned in INSTALL.md from general knowledge, still to be confirmed on a Mac:
 ## Verifying without a Mac
 
 - **From Linux:** `GOOS=darwin go vet .` and builds for both architectures.
-- **On a GitHub Actions macOS runner:** the `macos` job of `.github/workflows/verify.yml` runs the smoke test and starts the launchd daemon on Apple Silicon and Intel. Keep its commands harmless, never `pmset sleepnow`.
+- **On a GitHub Actions macOS runner:** the `macos` job of `.github/workflows/verify.yml` runs the smoke test and starts the launchd daemon on Apple Silicon and Intel. It only runs for release tags and when the `CI` workflow is started by hand (`gh workflow run ci.yml --ref <branch>`), not on pushes and pull requests. Keep its commands harmless, never `pmset sleepnow`.
 - **Only on a real Mac:** the machine actually sleeps, stays asleep, and wakes again; a broadcast from another machine arrives; the LaunchDaemon starts at boot. Ask the people on #78 and #54, and keep it labelled experimental until one of them confirms.

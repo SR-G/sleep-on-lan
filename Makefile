@@ -75,10 +75,13 @@ race: ## [DEV] Run tests with the race detector
 	cd ${SOURCE_DIR}
 	go test -race ./...
 
+# Same settings as the release builds, in order to share their compiled packages
 lint: ## [DEV] Run go vet for every supported system
 	cd ${SOURCE_DIR}
 	for os in linux windows darwin; do
-		GOOS=$$os go vet ./...
+		flags=
+		if [ $$os = linux ]; then flags="${LINUX_EXTRA_FLAGS}"; fi
+		${CGO_ENABLED} GOOS=$$os go vet -trimpath $$flags ./...
 	done
 
 version: build ## [DEV] Extract the version (in go resources way) from binary

@@ -2,13 +2,20 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Only the last push of a branch or pull request matters. The event is in the group so that a push never cancels a manual run
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     uses: ./.github/workflows/verify.yml
+    with:
+      macos: ${{ github.event_name == 'workflow_dispatch' }}

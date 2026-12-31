@@ -46,9 +46,11 @@ jobs:
   verify:
     needs: prepare
     uses: ./.github/workflows/verify.yml
+    with:
+      macos: true
 
   binaries:
-    name: Build and publish binaries
+    name: Publish binaries
     needs: [prepare, verify]
     runs-on: ubuntu-latest
     permissions:
@@ -60,14 +62,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      # Never built again here : the published files are the ones tested by the verify jobs
+      - name: Get tested release files
+        uses: actions/download-artifact@v8
         with:
-          go-version-file: src/go.mod
-          cache-dependency-path: src/go.sum
-
-      - name: Build release files
-        run: make distribution
+          name: distribution
+          path: distribution
 
       - name: Create checksums
         working-directory: distribution

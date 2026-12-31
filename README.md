@@ -651,7 +651,7 @@ git tag -a v${VERSION} -m "Release v${VERSION}"
 git push origin v${VERSION}
 ```
 - Build from a clean checkout : `--version` displays the git commit and its date (not the compilation date), and flags uncommitted changes. Binaries built without the makefile report `dev` as version
-- Pushing the tag starts the `Release` GitHub workflow : it runs the checks, then `make distribution`, and publishes all the files on GitHub with their `checksums.txt`. The tag must be the version displayed by `make get-version`, otherwise the workflow fails. The release description contains the section of `CHANGELOG.md` (mandatory), the commits since the last `RELEASE`, and the merged pull requests. `SNAPSHOT` versions are published as pre-releases
+- Pushing the tag starts the `Release` GitHub workflow : it runs the checks (on macOS too), and publishes the files they have tested, built by `make distribution`, on GitHub with their `checksums.txt`. Pushes and pull requests are not checked on macOS : before a release, start the `CI` workflow by hand to do so. The tag must be the version displayed by `make get-version`, otherwise the workflow fails. The release description contains the section of `CHANGELOG.md` (mandatory), the commits since the last `RELEASE`, and the merged pull requests. `SNAPSHOT` versions are published as pre-releases
 - Change Makefile (increase number, switch back to SNAPSHOT)
 
 

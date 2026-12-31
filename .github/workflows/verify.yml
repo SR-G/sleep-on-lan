@@ -2,6 +2,11 @@ name: Reusable Go verification
 
 on:
   workflow_call:
+    inputs:
+      macos:
+        description: Also run the checks on macOS, whose runners may be queued for minutes, and keep the release files
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,14 +44,25 @@ jobs:
             exit 1
           fi
 
-      - name: Run tests
-        run: make test
-
-      - name: Run race-enabled tests
+      - name: Run tests, with the race detector
         run: make race
 
       - name: Run static analysis for every supported system
         run: make lint
+
+      - name: Get the version of the patched go used for Windows 7
+        id: legacy
+        run: |
+          version="$(sed -n 's/^LEGACY_GO_VERSION=//p' Makefile)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # setup-go only caches the packages compiled by the official go. The patched go itself is not cached : downloading it takes 2 seconds
+      - name: Cache the packages compiled for Windows 7
+        uses: actions/cache@v6
+        with:
+          path: .cache/go-build-legacy
+          key: go-build-legacy-${{ runner.os }}-${{ runner.arch }}-${{ steps.legacy.outputs.version }}-${{ hashFiles('src/go.sum') }}
 
       - name: Build release files
         run: make distribution
@@ -71,6 +87,16 @@ jobs:
           name: windows7
           path: distribution/sol-windows7-*.zip
           retention-days: 1
+
+      # The macOS job tests these files, and the release publishes them without building them again
+      - name: Keep release files
+        if: inputs.macos
+        uses: actions/upload-artifact@v7
+        with:
+          name: distribution
+          path: distribution/
+          if-no-files-found: error
+          retention-days: 7
 
   # GitHub has no old Windows : this only proves that the binaries built with the patched go work, not that they do on Windows 7
   windows7:
@@ -122,15 +148,22 @@ jobs:
         if: failure()
         run: cat sol.log || true
 
+  # Go vet and the builds for macOS are always done by the linux job. This one needs a real Mac.
   # No make here : macOS ships GNU Make 3.81, which ignores .ONESHELL
   macos:
     name: macOS (${{ matrix.os }})
+    if: inputs.macos
+    needs: linux
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel] # Apple Silicon, Intel
+        include:
+          - os: macos-latest # Apple Silicon
+            arch: arm64
+          - os: macos-15-intel
+            arch: amd64
 
     steps:
       - name: Check out repository
@@ -150,9 +183,16 @@ jobs:
         working-directory: src
         run: go vet ./...
 
-      - name: Build binary
-        working-directory: src
-        run: go build -o "$RUNNER_TEMP/sol" .
+      - name: Get release files
+        uses: actions/download-artifact@v8
+        with:
+          name: distribution
+          path: ${{ runner.temp }}/distribution
+
+      - name: Extract the released binary
+        run: tar -xzf "$RUNNER_TEMP/distribution/sol-darwin-$ARCH.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "sol-darwin-$ARCH/sol"
+        env:
+          ARCH: ${{ matrix.arch }}
 
       - name: Smoke test (does not sleep the machine)
         run: .github/scripts/smoke-test.sh "$RUNNER_TEMP/sol"
