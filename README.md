@@ -400,7 +400,7 @@ This is experimental, as it has not been tested on these systems yet : please re
 
 On Windows 7 and Windows Server 2008 R2, the PowerShell commands of the next section do not exist : use [NSSM](#with-nssm) instead.
 
-Alternatively, you can still use older versions (like 1.1.1) on Windows 7. It will still be compatible with [sleep-on-lan-companion](http://github.com/SR-G/sleep-on-lan-companion) and the [home-assistant integration](http://github.com/SR-G/sleep-on-lan-homeassistant) (but with a few less features, like no HTTPS, etc.).
+Alternatively, you can still use older versions (like 1.1.1) on Windows 7. It will still be compatible with [sleep-on-lan-companion](http://github.com/SR-G/sleep-on-lan-companion) (but with a few less features, like no HTTPS, etc.) and not with the [home-assistant integration](http://github.com/SR-G/sleep-on-lan-homeassistant) (which require mDNS discovery added with 2.0.0).
 
 #### With the Task Scheduler (no extra tool)
 
