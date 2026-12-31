@@ -99,7 +99,7 @@ The logs also contain the IP address of the sender, including for the triggers t
 
 - `online` : the host answered
 - `offline` : the ping was sent, but the host did not answer
-- `unknown` : the ping could not be sent (missing rights, host name not resolved, no network route...), the reason is in the logs. See [Port & rights on processes](#port--rights-on-processes) for the needed rights
+- `unknown` : the ping could not be sent (missing rights, host name not resolved, no network route...) or was interrupted because the daemon is stopping, the reason is in the logs. See [Port & rights on processes](#port--rights-on-processes) for the needed rights
 
 ![Example of HTTP endpoint](sleep-on-lan-http.png)
 

@@ -52,6 +52,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - `UDP` and `HTTP` listeners declared without a port now use the documented ones (9 and 8009) instead of a random one.
 - `/wol/<mac>` returns `false` when the packet could not be sent, instead of always `true`.
 - An invalid delay in the configuration is replaced by the default one, instead of removing the delay (the computer could then sleep before the HTTP response was sent).
+- `/quit`, or the end of the service, no longer cuts an ongoing `/state/ip/<ip>` request : the ping stops, and the answer is `unknown`. It also stops when the client leaves.
 - JSON and XML results are sent with the right content type.
 - Operations containing a sub-`/` can be triggered through HTTP.
 - When the configuration file can't be read (missing rights, for example), the error now contains the reason and the name of the file, instead of only `invalid argument`.

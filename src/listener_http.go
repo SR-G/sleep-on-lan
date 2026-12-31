@@ -235,7 +235,8 @@ func (d *Daemon) renderResult(c *echo.Context, status int, result interface{}) e
 	// c.Response().Flush()
 }
 
-func pingIp(ip string) *RestStateResult {
+// pingIp stops as soon as ctx is cancelled. The state is then unknown, unless the host has already answered
+func pingIp(ctx context.Context, ip string) *RestStateResult {
 	logger.Infof("Checking state of remote host with IP [" + ip + "]")
 	result := &RestStateResult{
 		Host:  ip,
@@ -251,11 +252,14 @@ func pingIp(ip string) *RestStateResult {
 	// pinger.Interval = // default is 1s, which is fine
 	pinger.Timeout = time.Second * 5
 	pinger.SetPrivileged(true)
-	runErr := pinger.Run()                                                                                                                                                                                                                                    // blocks until finished
+	runErr := pinger.RunWithContext(ctx)                                                                                                                                                                                                                      // blocks until finished
 	stats := pinger.Statistics()                                                                                                                                                                                                                              // get send/receive/rtt stats
 	logger.Infof("Ping results for [" + stats.Addr + "], [" + strconv.Itoa(stats.PacketsSent) + "] packets transmitted, [" + strconv.Itoa(stats.PacketsRecv) + "] packets received, [" + strconv.FormatFloat(stats.PacketLoss, 'f', 2, 64) + "] packet loss") // , round-trip min/avg/max/stddev = " + stats.MinRtt + "/" + stats.AvgRtt + "/" + stats.MaxRtt + "/" + stats.StdDevRtt + "")
 	if stats.PacketsRecv == 0 {
-		if runErr != nil {
+		if ctx.Err() != nil {
+			logger.Infof("Ping of host [%s] interrupted, as the client has left or the daemon is stopping", colorer.Yellow(ip))
+			result.State = HOST_STATE_UNKNOWN
+		} else if runErr != nil {
 			// Nothing could be sent, so nothing is known about the remote host
 			logger.Errorf("Can't ping host [%s] (rights problems when executing sol, maybe ?) : %v", colorer.Red(ip), runErr)
 			result.State = HOST_STATE_UNKNOWN
@@ -472,8 +476,11 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 	})
 
 	register(ROUTE_STATE_IP, func(c *echo.Context) error {
-		ip := c.Param("ip")
-		result := pingIp(ip)
+		// Cancelled if the client leaves, but also by the daemon : a ping may last longer than the time left to the requests when it stops
+		pingCtx, cancel := context.WithCancel(c.Request().Context())
+		defer cancel()
+		defer context.AfterFunc(ctx, cancel)()
+		result := pingIp(pingCtx, c.Param("ip"))
 		return d.renderResult(c, http.StatusOK, result)
 	})
 
