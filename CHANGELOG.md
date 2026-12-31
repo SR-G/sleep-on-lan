@@ -43,6 +43,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - `/state/ip/<ip>` answers as soon as the host replies to a ping, instead of after 2 seconds.
 - A command is never executed twice at the same time : while it is waiting or running, other requests for it are ignored (and the HTTP result is `false`).
 - Documentation to start the program with the Windows Task Scheduler, without any extra tool.
+- On Windows, the daemon no longer keeps a `conhost.exe` process when started by a service (NSSM) or by a task of the `SYSTEM` user, which saves memory ([#51](https://github.com/SR-G/sleep-on-lan/issues/51)). Stopping the service with NSSM may then take a few seconds, and ends the process abruptly, as it no longer receives Ctrl+C. Nothing changes when it is started by hand.
 
 ### Fixed
 

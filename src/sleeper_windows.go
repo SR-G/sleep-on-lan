@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
+	"unsafe"
 
 	winio "github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
@@ -13,6 +16,18 @@ import (
 
 // Used when an external command is configured without any command line
 const fallbackCommandWindows = "C:\\Windows\\System32\\rundll32.exe powrprof.dll,SetSuspendState 0,1,1"
+
+// How long releaseConsole waits for the program that has started the daemon to leave the console
+const (
+	consoleReleaseTimeout  = 10 * time.Second
+	consoleReleaseInterval = 100 * time.Millisecond
+)
+
+var (
+	kernel32                  = windows.NewLazySystemDLL("kernel32.dll")
+	procFreeConsole           = kernel32.NewProc("FreeConsole")
+	procGetConsoleProcessList = kernel32.NewProc("GetConsoleProcessList")
+)
 
 func (conf *Configuration) RegisterDefaultCommand() {
 	defaultSleepCommand := CommandConfiguration{Operation: DEFAULT_COMMAND_SLEEP, CommandType: COMMAND_TYPE_INTERNAL_DLL, IsDefault: true}
@@ -134,4 +149,70 @@ func readOsName() (string, error) {
 	}
 	build, _, err := key.GetStringValue("CurrentBuildNumber")
 	return windowsName(productName, build), err
+}
+
+// releaseConsole ends the conhost.exe process that windows starts with each console program, as it uses more memory than the daemon.
+// Only in session 0 (services, tasks of the SYSTEM user), where nobody sees the console, and only if no other program uses it :
+// a shell opened through SSH is in session 0 too.
+// NSSM creates the console itself, and only leaves it once the daemon is started : hence the attempts, in the background
+func releaseConsole() {
+	var session uint32
+	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session); err != nil || session != 0 {
+		return
+	}
+	go func() {
+		for deadline := time.Now().Add(consoleReleaseTimeout); time.Now().Before(deadline); time.Sleep(consoleReleaseInterval) {
+			switch consoleProcessCount() {
+			case 0: // no console
+				return
+			case 1:
+				if err := freeConsole(); err != nil {
+					logger.Warningf("Can't release the console : %v", err)
+				} else {
+					logger.Infof("Console released, as nobody can see it")
+				}
+				return
+			}
+		}
+	}()
+}
+
+// consoleProcessCount returns the number of processes using the console of the daemon, itself included, or 0 without any console
+func consoleProcessCount() int {
+	var pids [2]uint32
+	// Returns the real number of processes, even if there are too many of them for pids
+	count, _, _ := procGetConsoleProcessList.Call(uintptr(unsafe.Pointer(&pids[0])), uintptr(len(pids)))
+	return int(uint32(count))
+}
+
+// freeConsole keeps the outputs redirected to a file. The other ones are closed first, through their os.File : later logs are then ignored,
+// whereas windows could give the same handle to another file or socket, in which they would be written
+func freeConsole() error {
+	null, err := windows.Open(os.DevNull, windows.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	for _, output := range []struct {
+		id   uint32
+		file *os.File
+	}{
+		{windows.STD_INPUT_HANDLE, os.Stdin},
+		{windows.STD_OUTPUT_HANDLE, os.Stdout},
+		{windows.STD_ERROR_HANDLE, os.Stderr},
+	} {
+		handle, err := windows.GetStdHandle(output.id)
+		var mode uint32
+		if err != nil || windows.GetConsoleMode(handle, &mode) != nil {
+			continue // not a console
+		}
+		// Still used by the go runtime, to write a panic
+		if err := windows.SetStdHandle(output.id, null); err != nil {
+			return err
+		}
+		_ = output.file.Close()
+	}
+	if ret, _, lastErr := procFreeConsole.Call(); uint32(ret) == 0 {
+		return dllError("FreeConsole", lastErr)
+	}
+	return nil
 }

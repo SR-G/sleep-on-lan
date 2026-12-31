@@ -64,3 +64,6 @@ func readOsName() (string, error) {
 	}
 	return macOSName(string(output)), nil
 }
+
+// releaseConsole : only windows starts another process for the console
+func releaseConsole() {}

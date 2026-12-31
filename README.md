@@ -511,6 +511,8 @@ Configure logs of the service in an external file (adjust the paths as needed) :
 C:\Tools\nssm\2.24\win64\nssm.exe set SleepOnLan AppStderr "C:\Tools\SleepOnLan\sleeponlan-windows.log"
 </pre>
 
+The daemon releases its console a few moments after its start, so that no `conhost.exe` process remains. NSSM can then no longer stop it with Ctrl+C : stopping the service may take a few seconds, and ends the process abruptly.
+
 These commands are also available as [scripts](resources/script/windows/) (`.bat` files, included in the archive, paths have to be adjusted).
 
 Reference : [nssm](https://nssm.cc/usage)

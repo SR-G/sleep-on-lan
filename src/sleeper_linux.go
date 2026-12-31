@@ -62,3 +62,6 @@ func readOsName() (string, error) {
 	content, err := readFirstFile("/etc/os-release", "/usr/lib/os-release")
 	return parseOsRelease(content), err
 }
+
+// releaseConsole : only windows starts another process for the console
+func releaseConsole() {}
