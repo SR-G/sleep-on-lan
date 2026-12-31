@@ -506,7 +506,7 @@ func (d *Daemon) newHTTPHandler(ctx context.Context, quit func()) *echo.Echo {
 
 // listenHTTP serves HTTPS if tlsConfig is not nil. onOpen is called in the background once the port is really open,
 // and has to return when its context is cancelled
-func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int, tlsConfig *tls.Config, onOpen func(ctx context.Context, port int)) error {
+func (d *Daemon) listenHTTP(ctx context.Context, handler http.Handler, port int, tlsConfig *tls.Config, onOpen func(ctx context.Context, port int)) error {
 	nature := LISTENER_HTTP
 	if tlsConfig != nil {
 		nature = LISTENER_HTTPS
@@ -543,5 +543,5 @@ func (d *Daemon) listenHTTP(ctx context.Context, quit func(), port int, tlsConfi
 		},
 		OnShutdownError: func(err error) { logger.Warningf("Some HTTP requests were interrupted : %v", err) },
 	}
-	return server.Start(ctx, d.newHTTPHandler(ctx, quit))
+	return server.Start(ctx, handler)
 }

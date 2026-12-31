@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"sync"
@@ -102,7 +103,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer cancel()
 	logger.Infof("Identifier of this host is [%s], its name is [%s]", colorer.Green(d.identity.Id), colorer.Green(d.identity.Hostname))
 
-	if _, https := d.conf.findListener(LISTENER_HTTPS); https {
+	_, hasHTTP := d.conf.findListener(LISTENER_HTTP)
+	_, hasHTTPS := d.conf.findListener(LISTENER_HTTPS)
+	if hasHTTPS {
 		// Before all listeners, as the certificate is described in the announcement made by the HTTP one
 		d.certificate, d.certificateErr = loadCertificate(d.conf, d.identity)
 		if d.certificate != nil && d.certificate.fingerprint != "" {
@@ -117,6 +120,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 	}
 
+	// Shared by all HTTP and HTTPS listeners, as they serve the same routes
+	var handler http.Handler
+	if hasHTTP || hasHTTPS {
+		handler = d.newHTTPHandler(ctx, cancel)
+	}
+
 	var listeners sync.WaitGroup
 	failures := make(chan error, len(d.conf.listenersConfiguration))
 	for _, listener := range d.conf.listenersConfiguration {
@@ -124,7 +133,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			continue
 		}
 		listeners.Go(func() {
-			err := d.listen(ctx, cancel, listener)
+			err := d.listen(ctx, handler, listener)
 			if err == nil || ctx.Err() != nil {
 				return
 			}
@@ -148,20 +157,20 @@ func (d *Daemon) Run(ctx context.Context) error {
 	return err
 }
 
-// listen blocks until ctx is cancelled (nil is then returned) or until the listener fails. quit stops the whole daemon
-func (d *Daemon) listen(ctx context.Context, quit func(), listener ListenerConfiguration) error {
+// listen blocks until ctx is cancelled (nil is then returned) or until the listener fails. handler is only used by HTTP and HTTPS
+func (d *Daemon) listen(ctx context.Context, handler http.Handler, listener ListenerConfiguration) error {
 	switch listener.nature {
 	case LISTENER_UDP:
 		return d.listenUDP(ctx, listener.port)
 	case LISTENER_HTTP:
-		return d.listenHTTP(ctx, quit, listener.port, nil, d.announce)
+		return d.listenHTTP(ctx, handler, listener.port, nil, d.announce)
 	case LISTENER_HTTPS:
 		started := sync.OnceFunc(d.httpsStarting.Done)
 		defer started() // if it has failed
 		if d.certificateErr != nil {
 			return fmt.Errorf("no TLS certificate : %w", d.certificateErr)
 		}
-		return d.listenHTTP(ctx, quit, listener.port, &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: d.certificate.get}, func(_ context.Context, port int) {
+		return d.listenHTTP(ctx, handler, listener.port, &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: d.certificate.get}, func(_ context.Context, port int) {
 			d.httpsPort.CompareAndSwap(0, int32(port))
 			started()
 		})
