@@ -203,9 +203,9 @@ curl -H "Authorization: Bearer MYSECRETKEY" http://<IP>:<HTTP PORT>/sleep
 
 `sol generate-configuration` generates a random key, mixing upper case, lower case and digits (the key is case-sensitive). HTTP is not encrypted : credentials may be read by somebody able to capture the network traffic, so only use this on a trusted network, or use [HTTPS](#https).
 
-Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis, by adding either a `?format=JSON` to the request or an `Accept: application/json` header (`?format=` wins if both are there). With `HTTPOutput : 'JSON'`, results are always in JSON. JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
+Default output from REST command is `XML` but may be switched from a configuration point of view (by adding a `HTTPOutput : 'JSON'`) or on a per-request basis, by adding either a `?format=JSON` to the request or an `Accept: application/json` header (`?format=` wins if both are there). With `HTTPOutput : 'JSON'`, results are always in JSON. Any other value than `XML` or `JSON` is replaced by `XML` : an error is logged at startup but the daemon still starts. JSON results are sent with the `application/json` content type, XML ones with `text/xml`.
 
-**LogLevel** defines the log level to use. Available values are NONE|OFF, DEBUG, INFO, WARN|WARNING, ERROR. Logs are just written to the stderr output. An error that prevents the daemon from starting, or that stops it, is always written, even with `OFF`.
+**LogLevel** defines the log level to use. Available values are NONE|OFF, DEBUG, INFO, WARN|WARNING, ERROR, in upper or lower case (versions older than 2.0.0 only accept upper case) ; the daemon does not start with any other value. Logs are just written to the stderr output. An error that prevents the daemon from starting, or that stops it, is always written, even with `OFF`.
 
 **BroadcastIP** defines the broadcast IP used by the /wol service. By default (or if empty), the packet is sent to the broadcast address of each local network.
 

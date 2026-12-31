@@ -184,7 +184,7 @@ func (conf *Configuration) Load(configurationFileName string) error {
 
 func (conf *Configuration) RefineLogger() error {
 	// Gestion logs
-	switch conf.LogLevel {
+	switch strings.ToUpper(conf.LogLevel) {
 	case "NONE", "OFF":
 		logger.SetLogLevel(LevelOff)
 	case "DEBUG":
@@ -294,6 +294,10 @@ func (conf *Configuration) Validate() (problems []string, err error) {
 		if problem != "" {
 			problems = append(problems, problem)
 		}
+	}
+
+	if conf.HTTPOutput != "" && !strings.EqualFold(conf.HTTPOutput, "XML") && !strings.EqualFold(conf.HTTPOutput, "JSON") {
+		problems = append(problems, fmt.Sprintf("unknown output [%s] in [HTTPOutput], XML is used instead (allowed are XML, JSON)", conf.HTTPOutput))
 	}
 
 	if strings.ContainsFunc(conf.Auth.Key, unicode.IsSpace) {

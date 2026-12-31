@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -156,6 +157,28 @@ func TestValidateProblems(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHTTPOutputProblems(t *testing.T) {
+	for output, valid := range map[string]bool{"": true, "XML": true, "json": true, "yaml": false} {
+		conf := &Configuration{Listeners: []string{"HTTP"}, HTTPOutput: output}
+		conf.ApplyDefaults()
+		problems, err := conf.Validate()
+		if reported := len(problems) == 1 && strings.Contains(problems[0], "["+output+"]"); err != nil || reported == valid || len(problems) > 1 {
+			t.Errorf("[%s] : got %q, error [%v]", output, problems, err)
+		}
+	}
+}
+
+func TestLogLevelIgnoresCase(t *testing.T) {
+	previous := logger.handler.level.Level()
+	defer logger.SetLogLevel(previous)
+	for level, expected := range map[string]slog.Level{"debug": slog.LevelDebug, "Info": slog.LevelInfo, "WARNING": slog.LevelWarn, "off": LevelOff} {
+		conf := &Configuration{LogLevel: level}
+		if err := conf.RefineLogger(); err != nil || logger.handler.level.Level() != expected {
+			t.Errorf("[%s] : got level [%s], error [%v]", level, logger.handler.level.Level(), err)
+		}
 	}
 }
 
