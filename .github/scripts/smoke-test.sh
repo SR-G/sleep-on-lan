@@ -26,9 +26,12 @@ wait_for() { # <description> <command...>
 	return 1
 }
 
+"$SOL" generate-configuration > "$WORK/default.json"
+python3 -m json.tool "$WORK/default.json" > /dev/null
+echo "OK : generated configuration is valid once redirected"
+
 if [ "$(uname)" = "Darwin" ]; then
 	test -x /usr/bin/pmset
-	"$SOL" generate-configuration > "$WORK/default.json"
 	grep -q '"/usr/bin/pmset sleepnow"' "$WORK/default.json"
 	echo "OK : default macOS command"
 fi

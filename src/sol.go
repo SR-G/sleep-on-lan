@@ -59,9 +59,9 @@ func executeCommandGenerateConfiguration(options CommandLineOptions) int {
 
 	fileName := options.ConfigurationFileName
 	if fileName == "" {
-		// Write bytes on console (default behavior when -c is not used), on stdout and not stderr, hence the dedicated color.New()
-		fmt.Println("Example of possible default configuration (to be stored alongside sol binary in a filename like [" + color.New().Green("sol.json") + "])")
-		fmt.Print(string(b))
+		// Write bytes on console (default behavior when -c is not used). Only the JSON is on stdout, so that it can be redirected to a file
+		fmt.Fprintf(os.Stderr, "Example of possible default configuration (to be stored alongside sol binary in a filename like [%s])\n", colorer.Green(configurationFileName))
+		fmt.Println(string(b))
 		return argweave.OS_EXIT_OK
 	}
 
