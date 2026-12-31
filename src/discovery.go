@@ -173,9 +173,9 @@ func (d *Daemon) announce(ctx context.Context, port int) {
 	defer client.Close()
 	logger.Infof("Daemon announced on the local network as [%s], port [%s], addresses [%s]", colorer.Green(service.String()), colorer.Green(port), colorer.Green(describeAnnounced()))
 
-	previousTime, previousNetwork := d.now(), describeNetwork()
+	previousTime, previousNetwork := d.now(), describeNetwork(GetInterfaces(), LocalAddresses())
 	for wait(ctx, RESUME_CHECK_PERIOD) == nil {
-		now, network := d.now(), describeNetwork()
+		now, network := d.now(), describeNetwork(GetInterfaces(), LocalAddresses())
 		if network != previousNetwork || hasResumed(previousTime, now) {
 			client.Reload()
 			logger.Infof("Network changed or computer resumed, daemon announced again with addresses [%s]", colorer.Green(describeAnnounced()))
@@ -247,13 +247,12 @@ func describeAnnounced() string {
 	return cmp.Or(strings.Join(result, ", "), "none")
 }
 
-// describeNetwork returns a text that changes with the state or the addresses of the interfaces, or with the main addresses
-func describeNetwork() string {
+// describeNetwork returns a text that changes with the announced interfaces or addresses. The other interfaces are ignored,
+// as the ones of docker change each time a container starts or stops
+func describeNetwork(interfaces []net.Interface, addresses []LocalAddress) string {
 	var result strings.Builder
-	fmt.Fprintln(&result, findMainIPs())
-	for _, inter := range GetInterfaces() {
-		addresses, _ := inter.Addrs()
-		fmt.Fprintln(&result, inter.Index, inter.Name, inter.Flags, addresses)
+	for _, inter := range announcedInterfaces(interfaces, addresses) {
+		fmt.Fprintln(&result, inter.Index, inter.Name, inter.Flags, announcedAddresses(inter.Name, addresses))
 	}
 	return result.String()
 }

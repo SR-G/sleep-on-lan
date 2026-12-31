@@ -38,6 +38,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - `/wol/<mac>` also accepts MAC addresses written with dashes (`aa-bb-cc-dd-ee-ff`).
 - More configuration mistakes are reported at startup : no default command or several ones, duplicated operations, operations named like a built-in route, invalid ports, invalid delays, unknown `HTTPOutput`, external commands without `Command` (which put the computer to sleep, whatever their name is).
 - `LogLevel` may be written in lower case.
+- `/state/ip/<ip>` answers as soon as the host replies to a ping, instead of after 2 seconds.
 - A command is never executed twice at the same time : while it is waiting or running, other requests for it are ignored (and the HTTP result is `false`).
 - Documentation to start the program with the Windows Task Scheduler, without any extra tool.
 

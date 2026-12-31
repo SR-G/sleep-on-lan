@@ -38,7 +38,7 @@ Only `main` ends the process: listeners return their errors. The configuration b
 
 ## Discovery contract
 
-Off by default. `listenHTTP` starts `announce` once its port is open (only the first HTTP listener is announced), and waits for it on stop, so that the announcement is withdrawn before the process ends. A failure is only a warning. The network and the clock are checked every 10 seconds, to announce the daemon again after a change or a resume.
+Off by default. `listenHTTP` starts `announce` once its port is open (only the first HTTP listener is announced), and waits for it on stop, so that the announcement is withdrawn before the process ends. A failure is only a warning. The network and the clock are checked every 10 seconds, to announce the daemon again after a resume or a change of the announced interfaces and addresses (not of the other ones, as each docker container that starts or stops changes them).
 
 Only interfaces that have a link, and are either `standard` or the main one, are announced (`announcedInterfaces`): clients, above all on the same computer, would otherwise use the address of a docker bridge. If there is none, all interfaces are announced. Each one is announced with its own addresses, at most one by type because `zeroconf` drops the first one when there are several (`announcedAddresses`).
 

@@ -249,6 +249,7 @@ func pingIp(ctx context.Context, ip string) *RestStateResult {
 		return result
 	}
 	pinger.Count = 3
+	pinger.OnRecv = func(*probing.Packet) { pinger.Stop() } // one answer is enough, the other pings are only sent if there is none
 	// pinger.Interval = // default is 1s, which is fine
 	pinger.Timeout = time.Second * 5
 	pinger.SetPrivileged(true)

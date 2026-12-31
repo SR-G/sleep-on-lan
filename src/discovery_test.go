@@ -133,6 +133,36 @@ func TestDiscoveryService(t *testing.T) {
 	}
 }
 
+func TestDescribeNetwork(t *testing.T) {
+	const up = net.FlagUp | net.FlagBroadcast | net.FlagMulticast
+	const running = up | net.FlagRunning
+	describe := func(ethernetFlags net.Flags, ethernet, main string, others ...string) string {
+		mainIPs := []netip.Addr{netip.MustParseAddr(main)}
+		inter := net.Interface{Index: 2, Name: "enp5s0", Flags: ethernetFlags}
+		wifi := net.Interface{Index: 3, Name: "wlo1", Flags: running}
+		interfaces := []net.Interface{inter, wifi}
+		addresses := append(newLocalAddresses(inter, parseNetworks(t, ethernet), mainIPs), newLocalAddresses(wifi, parseNetworks(t, "192.168.9.5/24"), mainIPs)...)
+		for idx, name := range others {
+			other := net.Interface{Index: 10 + idx, Name: name, Flags: running}
+			interfaces = append(interfaces, other)
+			addresses = append(addresses, newLocalAddresses(other, parseNetworks(t, "172.17.0.1/16"), mainIPs)...)
+		}
+		return describeNetwork(interfaces, addresses)
+	}
+	reference := describe(running, "192.168.8.5/24", "192.168.8.5")
+	if got := describe(running, "192.168.8.5/24", "192.168.8.5", "docker0", "veth12ab34c"); got != reference {
+		t.Errorf("containers must be ignored : got %q, want %q", got, reference)
+	}
+	for name, got := range map[string]string{
+		"new address": describe(running, "192.168.8.6/24", "192.168.9.5"),
+		"unplugged":   describe(up, "192.168.8.5/24", "192.168.9.5"),
+	} {
+		if got == reference {
+			t.Errorf("%s : change not detected in %q", name, got)
+		}
+	}
+}
+
 func TestAnnouncedInterfaces(t *testing.T) {
 	const up = net.FlagUp | net.FlagBroadcast | net.FlagMulticast
 	const running = up | net.FlagRunning
