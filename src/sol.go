@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -88,9 +89,33 @@ type PossibleConfigurationFilename struct {
 	Comment string
 }
 
+// binaryFolders returns the folders where the binary is, the real one coming last. arg0 is how the program was called, and executable its real path
+// (empty if unknown). They differ with a symbolic link, next to which the configuration may be stored too.
+// Without any folder in arg0, the program was found through the PATH : arg0 would then designate the current folder, which is unrelated
+func binaryFolders(arg0, executable string) []string {
+	var folders []string
+	if executable == "" || filepath.Base(arg0) != arg0 {
+		if folder, err := filepath.Abs(filepath.Dir(arg0)); err == nil {
+			folders = append(folders, folder)
+		}
+	}
+	if folder := filepath.Dir(executable); executable != "" && !slices.Contains(folders, folder) {
+		folders = append(folders, folder)
+	}
+	return folders
+}
+
+func currentBinaryFolders() []string {
+	executable, err := os.Executable()
+	if err != nil {
+		logger.Debugf("Can't find the path of the binary : %v", err)
+		executable = ""
+	}
+	return binaryFolders(os.Args[0], executable)
+}
+
 func determineConfigurationFileName(options CommandLineOptions) (string, error) {
 	var fullConfigurationFileName string
-	dir, _ := filepath.Abs(filepath.Dir(os.Args[0]))
 
 	// List of all possibilities for configuration : first found one will be taken in account
 	var possibleConfigurationFileNames []PossibleConfigurationFilename
@@ -104,7 +129,9 @@ func determineConfigurationFileName(options CommandLineOptions) (string, error) 
 		}
 	}
 	possibleConfigurationFileNames = append(possibleConfigurationFileNames, RegisterPossibleConfigurationFileNames()...)
-	possibleConfigurationFileNames = append(possibleConfigurationFileNames, PossibleConfigurationFilename{dir + string(os.PathSeparator) + configurationFileName, "configuration file stored alongisde SleepOnLan binary"}) // alongside binary
+	for _, folder := range currentBinaryFolders() {
+		possibleConfigurationFileNames = append(possibleConfigurationFileNames, PossibleConfigurationFilename{filepath.Join(folder, configurationFileName), "configuration file stored alongside SleepOnLan binary"})
+	}
 
 	for _, possibleConfigurationFilename := range possibleConfigurationFileNames {
 		if _, err := os.Stat(possibleConfigurationFilename.Path); err == nil {
@@ -163,7 +190,12 @@ func startDaemon(ctx context.Context, options CommandLineOptions) int {
 	}
 
 	// Where the self-signed authority is stored
-	conf.directory, _ = filepath.Abs(filepath.Dir(cmp.Or(fullConfigurationFileName, os.Args[0])))
+	if fullConfigurationFileName != "" {
+		conf.directory, _ = filepath.Abs(filepath.Dir(fullConfigurationFileName))
+	} else if folders := currentBinaryFolders(); len(folders) > 0 {
+		// The real one, so that the authority does not depend on how the program is called
+		conf.directory = folders[len(folders)-1]
+	}
 
 	conf.logSettings()
 

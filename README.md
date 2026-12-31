@@ -114,7 +114,7 @@ An optional configuration file may be used. See [configuration examples](resourc
 1. The filename manually configured inside the command line with the `--config` parameter. If this file is not available on disk, an error is logged and the daemon does not start (exit code `2`) : the other locations are not tried
 2. (linux and macOS only) A filename under `/etc/sol.json` (if available on disk)
 3. (linux and macOS only) A filename under `/etc/sleep-on-lan.json` (if available on disk)
-4. A filename alongside the `sol` binary (i.e., in the same folder) and named `sol.json` (if available on disk)
+4. A filename alongside the `sol` binary (i.e., in the same folder) and named `sol.json` (if available on disk). If `sol` is started through a symbolic link, the folder of the link is searched first, then the one of the binary (only the latter if the link is found through the `PATH`)
 5. Otherwise, default values will be taken in account
 
 Content of configuration is as follow (everything is optional / below is the whole structure) :

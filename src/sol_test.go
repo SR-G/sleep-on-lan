@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/SR-G/argweave"
@@ -31,6 +32,30 @@ func TestConfigurationFileFromCommandLine(t *testing.T) {
 	}
 	if found, err := determineConfigurationFileName(options); err != nil || found != fileName {
 		t.Errorf("existing file : got [%s], error [%v]", found, err)
+	}
+}
+
+func TestBinaryFolders(t *testing.T) {
+	current, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, link := t.TempDir(), t.TempDir()
+	executable := filepath.Join(real, "sol")
+	for _, test := range []struct {
+		name, arg0, executable string
+		expected               []string
+	}{
+		{"absolute path", executable, executable, []string{real}},
+		{"through the PATH", "sol", executable, []string{real}},
+		{"symbolic link", filepath.Join(link, "sol"), executable, []string{link, real}},
+		{"relative path", filepath.Join("bin", "sol"), filepath.Join(current, "bin", "sol"), []string{filepath.Join(current, "bin")}},
+		{"current folder", "." + string(filepath.Separator) + "sol", filepath.Join(current, "sol"), []string{current}},
+		{"unknown executable", "sol", "", []string{current}},
+	} {
+		if folders := binaryFolders(test.arg0, test.executable); !slices.Equal(folders, test.expected) {
+			t.Errorf("%s : got %q, expected %q", test.name, folders, test.expected)
+		}
 	}
 }
 
