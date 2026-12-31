@@ -26,7 +26,8 @@ LINUX_EXTRA_FLAGS=-tags netgo
 CGO_ENABLED=CGO_ENABLED=0
 
 DEFAULT_CONFIGURATION=resources/configuration/default/sol-basic-configuration.json
-DEV_CONFIGURATION=resources/configuration/dev/sol-local-development-configuration.json
+DEV_CONFIGURATION=resources/configuration/dev/sol-local-development-configuration-with-https.json
+DEV_TLS=resources/configuration/dev/sol-tls.pem
 
 .PHONY: get-version clean build conf run mod format test race lint version nm legacy-go install distribution help
 
@@ -49,6 +50,8 @@ build: clean ## [DEV] Quick compile the binary for the current platform
 conf: ## [DEV] Copy the DEV configuration next to the binary (after a build)
 	mkdir -p ${BUILD_DIR}
 	cp ${DEV_CONFIGURATION} ${BUILD_DIR}/${BINARY}.json
+	# Keeps the certificate already installed on the clients, as clean deletes the one of the previous build
+	if [ -f ${DEV_TLS} ]; then cp -p ${DEV_TLS} ${BUILD_DIR}/sol-tls.pem; fi
 
 run: build ## [DEV] Run the binary with the DEV configuration (warning, /sleep really suspends the host)
 	${BUILD_DIR}/${BINARY} -c ${DEV_CONFIGURATION}
