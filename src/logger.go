@@ -7,20 +7,44 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // LevelOff is above every level in use : nothing is logged
 const LevelOff = slog.LevelError + 4
 
-// LineHandler is a slog handler writing plain text lines ("date LEVEL   file:line message").
+// Colors come first, in order to be recognized as a whole. Tabs are harmless
+var colorOrControl = regexp.MustCompile(`\x1b\[[0-9;]*m|[\x00-\x08\x0a-\x1f\x7f-\x{9f}]`)
+
+// escapeControls keeps a message on a single line : it may contain what anybody has sent through HTTP, who could otherwise forge other lines
+// or send commands to the terminal. Only the colors are kept
+func escapeControls(message string) string {
+	return colorOrControl.ReplaceAllStringFunc(message, func(found string) string {
+		if strings.HasPrefix(found, "\x1b[") {
+			return found
+		}
+		return strings.Trim(strconv.QuoteToASCII(found), `"`)
+	})
+}
+
+// LineHandler is a slog handler writing plain text lines ("date LEVEL   file:line message key=value group.key=value").
 // The level is padded to the longest one (WARNING), so that what follows is always aligned.
 // The slog TextHandler can't be used, as it would escape the colors found in the messages.
-// Attributes and groups are ignored, everything is expected to be in the message.
+// Unlike in the messages, colors are escaped in the attributes.
 type LineHandler struct {
+	*lineOutput
+	attributes string // the ones of WithAttrs, already formatted
+	group      string // the ones of WithGroup, each one followed by a dot
+}
+
+// lineOutput is shared by a handler and all the ones created from it
+type lineOutput struct {
 	mutex  sync.Mutex
 	writer io.Writer
 	level  slog.LevelVar
@@ -42,15 +66,61 @@ func (h *LineHandler) Handle(_ context.Context, record slog.Record) error {
 		file, line = filepath.Base(source.File), source.Line
 	}
 
+	var attributes strings.Builder
+	attributes.WriteString(h.attributes)
+	record.Attrs(func(attr slog.Attr) bool {
+		appendAttribute(&attributes, h.group, attr)
+		return true
+	})
+
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-	_, err := fmt.Fprintf(h.writer, "%s %-7s %s:%d %s\n", record.Time.Local().Format("2006-01-02 15:04:05"), level, file, line, record.Message)
+	_, err := fmt.Fprintf(h.writer, "%s %-7s %s:%d %s%s\n", record.Time.Local().Format("2006-01-02 15:04:05"), level, file, line, escapeControls(record.Message), attributes.String())
 	return err
 }
 
-func (h *LineHandler) WithAttrs(_ []slog.Attr) slog.Handler { return h }
+func (h *LineHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	var attributes strings.Builder
+	attributes.WriteString(h.attributes)
+	for _, attr := range attrs {
+		appendAttribute(&attributes, h.group, attr)
+	}
+	return &LineHandler{lineOutput: h.lineOutput, attributes: attributes.String(), group: h.group}
+}
 
-func (h *LineHandler) WithGroup(_ string) slog.Handler { return h }
+func (h *LineHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	return &LineHandler{lineOutput: h.lineOutput, attributes: h.attributes, group: h.group + name + "."}
+}
+
+// appendAttribute writes " key=value", preceded by the names of the groups. Empty attributes are ignored, as requested by slog.Handler
+func appendAttribute(result *strings.Builder, group string, attr slog.Attr) {
+	value := attr.Value.Resolve()
+	if attr.Key == "" && value.Equal(slog.Value{}) {
+		return
+	}
+	if value.Kind() == slog.KindGroup {
+		// The attributes of a group without name belong to the parent
+		if attr.Key != "" {
+			group += attr.Key + "."
+		}
+		for _, child := range value.Group() {
+			appendAttribute(result, group, child)
+		}
+		return
+	}
+	result.WriteString(" " + quoteIfNeeded(group+attr.Key) + "=" + quoteIfNeeded(value.String()))
+}
+
+// quoteIfNeeded keeps the attributes on a single line, and distinguishable from each other
+func quoteIfNeeded(text string) string {
+	if text == "" || strings.ContainsFunc(text, func(r rune) bool { return r == '=' || r == '"' || unicode.IsSpace(r) || !unicode.IsPrint(r) }) {
+		return strconv.Quote(text)
+	}
+	return text
+}
 
 // Logger adds printf-like methods on top of slog
 type Logger struct {
@@ -59,7 +129,7 @@ type Logger struct {
 
 // NewLogger creates a logger, with INFO as default level
 func NewLogger(writer io.Writer) *Logger {
-	return &Logger{handler: &LineHandler{writer: writer}}
+	return &Logger{handler: &LineHandler{lineOutput: &lineOutput{writer: writer}}}
 }
 
 var logger = NewLogger(os.Stderr)

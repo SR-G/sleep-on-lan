@@ -46,6 +46,7 @@ Several dependency upgrades, optimizations or small fixes added, hence a new ver
 - The reason why the daemon can't start, or stops on an error, is always written on stderr, even when `LogLevel` is `OFF`.
 - `sol.json` is now found next to the binary when `sol` is started through the `PATH`. Previously, it was searched in the current folder, which is no longer used : if you relied on it, give the file with `--config`.
 - A command that leaves a process running in the background (a script starting another program, for example) is now considered as ended, and can be triggered again. Such a process should redirect its own output, which is no longer read 2 seconds after the end of the command.
+- Requests containing line breaks (in `/wol/<mac>`, for example) can no longer add forged lines to the logs. Each log is now on a single line, the output of failed commands included (line breaks are written `\n`).
 - When a command fails, its error output (stderr) is now in the logs, on Windows too.
 - `UDP` and `HTTP` listeners declared without a port now use the documented ones (9 and 8009) instead of a random one.
 - `/wol/<mac>` returns `false` when the packet could not be sent, instead of always `true`.
