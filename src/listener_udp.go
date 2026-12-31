@@ -11,6 +11,8 @@ import (
 
 type MagicPacket []byte
 
+const ZERO_MAC_ADDRESS = "00:00:00:00:00:00"
+
 func (d *Daemon) listenUDP(ctx context.Context, port int) error {
 	addr, err := net.ResolveUDPAddr("udp", ":"+strconv.Itoa(port))
 	if err != nil {
@@ -58,9 +60,16 @@ func (d *Daemon) serveUDP(ctx context.Context, conn *net.UDPConn, isLocal func(n
 }
 
 func matchAddress(receivedAddress net.HardwareAddr) bool {
+	return matchAddressAmong(receivedAddress, LocalNetworkMap())
+}
+
+func matchAddressAmong(receivedAddress net.HardwareAddr, localAddresses map[string]string) bool {
 	receivedAddressAsString := receivedAddress.String()
+	if receivedAddressAsString == ZERO_MAC_ADDRESS { // packet filled with zeros, which would match the Windows tunnel interfaces (00:00:00:00:00:00:00:e0)
+		return false
+	}
 	if len(receivedAddressAsString) > 0 { // corner case where we receive a UDP packet but not being a WOL/SOL one (so no address extractable from it)
-		for _, value := range LocalNetworkMap() {
+		for _, value := range localAddresses {
 			if strings.HasPrefix(value, receivedAddressAsString) {
 				return true
 			}
