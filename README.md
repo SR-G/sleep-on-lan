@@ -1,5 +1,42 @@
 # Sleep-On-LAN (SOL)
 
+- [Sleep-On-LAN (SOL)](#sleep-on-lan-sol)
+  - [Principle](#principle)
+  - [Usage](#usage)
+    - [Sleep through UDP](#sleep-through-udp)
+    - [Sleep through REST service](#sleep-through-rest-service)
+  - [Configuration](#configuration)
+    - [HTTPS](#https)
+      - [With a self-signed certificate (default)](#with-a-self-signed-certificate-default)
+      - [Install the authority on a client](#install-the-authority-on-a-client)
+      - [With your own certificate (Let's Encrypt...)](#with-your-own-certificate-lets-encrypt)
+  - [Installation](#installation)
+    - [Under windows](#under-windows)
+      - [Under old windows versions](#under-old-windows-versions)
+      - [With the Task Scheduler (no extra tool)](#with-the-task-scheduler-no-extra-tool)
+      - [With NSSM](#with-nssm)
+    - [Under Linux](#under-linux)
+      - [Port \& rights on processes](#port--rights-on-processes)
+      - [Daemonization](#daemonization)
+    - [Under macOS](#under-macos)
+      - [Download or build](#download-or-build)
+      - [Start automatically](#start-automatically)
+      - [Troubleshooting](#troubleshooting)
+  - [Miscellaneous](#miscellaneous)
+    - [Available commands](#available-commands)
+    - [Generate a default configuration](#generate-a-default-configuration)
+    - [Troubleshooting](#troubleshooting-1)
+    - [Logs](#logs)
+    - [Standalone sleep on lan under windows](#standalone-sleep-on-lan-under-windows)
+    - [Other similar projects](#other-similar-projects)
+    - [Home Assistant](#home-assistant)
+    - [OpenHab v2 configuration](#openhab-v2-configuration)
+  - [Development](#development)
+    - [Regular operations](#regular-operations)
+    - [Release procedure](#release-procedure)
+    - [TODO](#todo)
+
+
 ## Principle
 
 Wake-on-LAN is a standard low-level protocol implemented in various hardware. At this time, there is not standard to make the opposite and send a computer in sleep mode.
@@ -758,7 +795,7 @@ git push origin v${VERSION}
   - [x] Regular dependencies
   - [x] Echo v4 to Echo v5
     - [x] Allow endpoints with or without trailing slashes
-- [ ] Fully replace colored logging witgh slog features, maybe [tint](https://github.com/lmittmann/tint)
 - [x] Replace flaggy with [argweave](https://github.com/SR-G/argweave)
-- [ ] Implement IPv6
 - [x] Expose endpoints for sleep-on-lan-companion
+- [ ] Implement IPv6
+- [ ] Fully replace colored logging witgh slog features, maybe [tint](https://github.com/lmittmann/tint)
