@@ -33,7 +33,7 @@ func run(cmd *exec.Cmd, commandLine string) (bool, string, error) {
 	out, err := cmd.CombinedOutput()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		// Only returned if the command itself was successful
-		logger.Debugf("Command [%s] has ended, but has left a process running in the background", commandLine)
+		logger.Debugf("Command [%s] has ended, but has left a process running in the background", colorer.Yellow(commandLine))
 		err = nil
 	}
 	output := strings.TrimSpace(string(out))
@@ -73,7 +73,7 @@ func logExecution(command CommandConfiguration, commandLine string) {
 	if current, err := user.Current(); err == nil {
 		username = current.Username + "(" + current.Uid + ")"
 	}
-	logger.Infof("Executing operation [%s], type [%s], command [%s], current user [%s]", command.Operation, command.CommandType, commandLine, username)
+	logger.Infof("Executing operation [%s], type [%s], command [%s], current user [%s]", colorer.Green(command.Operation), colorer.Green(command.CommandType), colorer.Green(commandLine), colorer.Green(username))
 }
 
 func executionError(commandLine string, output string, err error) error {
