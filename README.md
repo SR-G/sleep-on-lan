@@ -21,6 +21,7 @@
     - [Other similar projects](#other-similar-projects)
   - [Development](#development)
     - [Regular operations](#regular-operations)
+    - [Testing on macOS](#testing-on-macos)
     - [Release procedure](#release-procedure)
     - [TODO](#todo)
 
@@ -635,6 +636,10 @@ make clean
 ```bash
 make run
 ```
+
+### Testing on macOS
+
+Without a Mac, `sol` can be tested in a virtual machine : see [MACOS-VM.md](MACOS-VM.md).
 
 ### Release procedure
 
